@@ -1,0 +1,22 @@
+# Keep the separately versioned mobile app out of the web repository.
+/mobile/
+
+# Local environment and secrets.
+.env
+.env.*
+!.env.example
+
+# Dependencies and generated output.
+node_modules/
+.svelte-kit/
+.vercel/
+dist/
+build/
+coverage/
+/bin/
+/apps/api/internal/website/public/assets/
+/apps/api/internal/website/public/pages/
+
+# Local tooling and operating-system files.
+.DS_Store
+*.log

@@ -1,0 +1,33 @@
+# Sweet Life Group of Company
+
+Sweet Life is a business platform for the group's mineral water operations, with cargo planned for a later phase. The web repository uses SvelteKit and Tailwind CSS for the interface and Go for the REST API. The frontend is built as static files, embedded in the Go service, and served with the API from one process and one domain.
+
+The Flutter application in `mobile/` is a separate Git repository and is excluded from this repository.
+
+## Architecture
+
+- **Web:** SvelteKit, TypeScript, Tailwind CSS and shared brand tokens, built as static files.
+- **API:** Go `net/http`, versioned REST endpoints, PostgreSQL access through pgx.
+- **Production:** one Go executable serves the website and `/api/v1`; production does not run a separate Node.js server or require paid serverless functions.
+- **Database:** PostgreSQL. Migrations are versioned in `db/migrations/` and are not applied automatically.
+
+## Local development
+
+Requirements: Go 1.27.3 or compatible, Node.js and npm.
+
+1. Copy `.env.example` to `.env`. Use a development PostgreSQL URL only after that database is provisioned.
+2. Install frontend dependencies with `npm install`.
+3. Start the Go API from the repository root with `npm run dev:api`.
+4. Start SvelteKit in a second terminal with `npm run dev:web`. The development server proxies `/api` requests to Go.
+5. Run checks with `npm run check`, Go tests with `npm test`, and build the frontend and embedded Go executable with `npm run build`.
+
+The dashboard shows no fabricated financial figures. `GET /api/v1/healthz` reports process liveness; `GET /api/v1/readyz` checks database readiness and returns a problem response while PostgreSQL is unconfigured or unavailable.
+
+Run the production build with `./bin/sweetlife` from the repository root. Hosting and database access remain subject to confirmation; do not connect to or migrate a non-development database without approval.
+
+## Git, secrets and deployment
+
+- `.env` files, dependencies, generated frontend assets and build output are ignored. `.env.example` contains placeholders only.
+- `mobile/` is its own Git repository and must be pushed from inside that directory, never from this web repository.
+- Deploy the built Go executable as one service behind the selected host's domain/reverse proxy. Choose the Go-compatible host after confirming access, costs, database connectivity, backups and domain requirements.
+- Use `main` for the web repository's production branch. Keep migrations reviewed and separately applied before deploying code that depends on them.

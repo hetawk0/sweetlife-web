@@ -1,0 +1,67 @@
+package website
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"testing/fstest"
+)
+
+func TestHandlerServesAssetsAndApplicationFallback(t *testing.T) {
+	t.Parallel()
+
+	handler := NewWithFS(fstest.MapFS{
+		"pages/index.html":                       &fstest.MapFile{Data: []byte("<html>app</html>")},
+		"pages/reports/index.html":               &fstest.MapFile{Data: []byte("<html>reports</html>")},
+		"assets/favicon.ico":                     &fstest.MapFile{Data: []byte("icon")},
+		"assets/logo.webp":                       &fstest.MapFile{Data: []byte("image")},
+		"assets/_app/immutable/app.js":           &fstest.MapFile{Data: []byte("export {};")},
+		"assets/_app/immutable/app.js.map":       &fstest.MapFile{Data: []byte("{}")},
+		"assets/_app/immutable/chunks/shared.js": &fstest.MapFile{Data: []byte("export {};")},
+	})
+
+	tests := []struct {
+		name            string
+		path            string
+		wantStatus      int
+		wantContentType string
+		wantBody        string
+	}{
+		{name: "root page", path: "/", wantStatus: http.StatusOK, wantContentType: "text/html; charset=utf-8", wantBody: "<html>app</html>"},
+		{name: "prerendered page", path: "/reports", wantStatus: http.StatusOK, wantContentType: "text/html; charset=utf-8", wantBody: "<html>reports</html>"},
+		{name: "spa route", path: "/users/active", wantStatus: http.StatusOK, wantContentType: "text/html; charset=utf-8", wantBody: "<html>app</html>"},
+		{name: "static asset", path: "/favicon.ico", wantStatus: http.StatusOK, wantBody: "icon"},
+		{name: "webp asset", path: "/logo.webp", wantStatus: http.StatusOK, wantContentType: "image/webp", wantBody: "image"},
+		{name: "missing asset", path: "/missing.js", wantStatus: http.StatusNotFound},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			response := httptest.NewRecorder()
+			handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, test.path, nil))
+			if response.Code != test.wantStatus {
+				t.Fatalf("got status %d and body %q, want status %d and body %q",
+					response.Code, response.Body.String(), test.wantStatus, test.wantBody)
+			}
+			if test.wantBody != "" && response.Body.String() != test.wantBody {
+				t.Fatalf("got body %q, want %q", response.Body.String(), test.wantBody)
+			}
+			if test.wantContentType != "" && response.Header().Get("Content-Type") != test.wantContentType {
+				t.Fatalf("got content type %q, want %q", response.Header().Get("Content-Type"), test.wantContentType)
+			}
+		})
+	}
+}
+
+func TestHandlerRejectsUnsupportedMethod(t *testing.T) {
+	t.Parallel()
+
+	handler := NewWithFS(fstest.MapFS{"pages/index.html": &fstest.MapFile{Data: []byte("app")}})
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/", nil))
+
+	if response.Code != http.StatusMethodNotAllowed || response.Header().Get("Allow") != "GET, HEAD" {
+		t.Fatalf("expected 405 and Allow header, got %d and %q", response.Code, response.Header().Get("Allow"))
+	}
+}

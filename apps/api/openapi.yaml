@@ -1,0 +1,68 @@
+openapi: 3.1.0
+info:
+  title: Sweet Life API
+  version: 1.0.0
+  description: Versioned API for the Sweet Life Group business platform.
+servers:
+  - url: /
+paths:
+  /api/v1/healthz:
+    get:
+      operationId: getLiveness
+      summary: Check API process liveness
+      tags: [Health]
+      responses:
+        "200":
+          description: The API process is available.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status:
+                    type: string
+                    const: ok
+  /api/v1/readyz:
+    get:
+      operationId: getReadiness
+      summary: Check PostgreSQL readiness
+      tags: [Health]
+      responses:
+        "200":
+          description: PostgreSQL is available.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status:
+                    type: string
+                    const: ready
+        "503":
+          description: PostgreSQL has not been configured or is unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+components:
+  schemas:
+    Problem:
+      type: object
+      required: [type, title, status, detail, instance, requestId]
+      properties:
+        type:
+          type: string
+          format: uri-reference
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+        requestId:
+          type: string
+          format: uuid

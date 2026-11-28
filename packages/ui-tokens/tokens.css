@@ -1,0 +1,104 @@
+:root {
+	color-scheme: light;
+	--sl-navy: #03246a;
+	--sl-royal: #0142a5;
+	--sl-blue: #085dc2;
+	--sl-water: #1084ca;
+	--sl-sky: #1cbcea;
+	--sl-mist: #bee0ee;
+	--sl-ice: #f3fafd;
+	--sl-leaf: #28a906;
+	--sl-leaf-deep: #1e7a0c;
+	--bg: #f3fafd;
+	--surface: #ffffff;
+	--surface-tint: #e6effb;
+	--border: #d3e3ee;
+	--border-input: #6b7f99;
+	--text: #0b1b33;
+	--text-muted: #4a5f78;
+	--primary: #085dc2;
+	--primary-hover: #0142a5;
+	--on-primary: #ffffff;
+	--focus-ring: #0142a5;
+	--nav-bg: #03246a;
+	--nav-text: #eaf2fb;
+	--nav-active-bg: #0142a5;
+	--success: #1e7a0c;
+	--success-bg: #e8f6e4;
+	--warning: #8a4300;
+	--warning-bg: #fdf1e0;
+	--danger: #b3261e;
+	--danger-bg: #fbe9e7;
+	--info: #0142a5;
+	--info-bg: #e6effb;
+	--company-accent: #1084ca;
+	--sl-font-sans: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
+		sans-serif;
+}
+
+[data-company='group'] {
+	--company-accent: var(--sl-royal);
+}
+
+[data-company='water'] {
+	--company-accent: var(--sl-water);
+}
+
+[data-company='cargo'] {
+	--company-accent: var(--sl-navy);
+}
+
+[data-theme='dark'] {
+	color-scheme: dark;
+	--bg: #061633;
+	--surface: #0c2148;
+	--surface-tint: #12306a;
+	--border: #1f3a6b;
+	--border-input: #6f8ab0;
+	--text: #eaf2fb;
+	--text-muted: #9db4d0;
+	--primary: #5aa9ff;
+	--primary-hover: #8cc4ff;
+	--on-primary: #061633;
+	--focus-ring: #1cbcea;
+	--nav-bg: #040e24;
+	--nav-active-bg: #12306a;
+	--success: #5bd66b;
+	--success-bg: #0f3a22;
+	--warning: #f5a524;
+	--warning-bg: #4a3510;
+	--danger: #ff6b6b;
+	--danger-bg: #4d1b1b;
+	--info: #5aa9ff;
+	--info-bg: #12306a;
+}
+
+* {
+	box-sizing: border-box;
+}
+
+html {
+	min-width: 20rem;
+	background: var(--bg);
+}
+
+body {
+	margin: 0;
+	background: var(--bg);
+	color: var(--text);
+	font-family: var(--sl-font-sans);
+	font-size: 0.9375rem;
+	line-height: 1.5;
+}
+
+button,
+input,
+select,
+textarea {
+	font: inherit;
+}
+
+:focus-visible {
+	outline: 2px solid var(--focus-ring);
+	outline-offset: 3px;
+}

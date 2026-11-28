@@ -1,0 +1,114 @@
+package httpapi
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/enochdongbo/sweetlife-web/apps/api/internal/website"
+	"testing/fstest"
+)
+
+type fakeDatabase struct {
+	err error
+}
+
+func (f fakeDatabase) Ping(context.Context) error {
+	return f.err
+}
+
+func testServer(database Database) http.Handler {
+	site := website.NewWithFS(fstest.MapFS{
+		"pages/index.html": &fstest.MapFile{Data: []byte("<html>Sweet Life</html>")},
+	})
+	return NewServer(database, site)
+}
+
+func TestLivenessDoesNotRequireDatabase(t *testing.T) {
+	t.Parallel()
+
+	response := httptest.NewRecorder()
+	testServer(nil).ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/v1/healthz", nil))
+
+	if response.Code != http.StatusOK {
+		t.Fatalf("expected status %d, got %d", http.StatusOK, response.Code)
+	}
+	if response.Header().Get("Content-Type") != "application/json" {
+		t.Fatalf("expected JSON content type, got %q", response.Header().Get("Content-Type"))
+	}
+}
+
+func TestReadinessReturnsProblemWhenDatabaseMissing(t *testing.T) {
+	t.Parallel()
+
+	response := httptest.NewRecorder()
+	testServer(nil).ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/v1/readyz", nil))
+
+	assertProblem(t, response, http.StatusServiceUnavailable)
+}
+
+func TestReadinessReturnsProblemWhenDatabasePingFails(t *testing.T) {
+	t.Parallel()
+
+	response := httptest.NewRecorder()
+	testServer(fakeDatabase{err: errors.New("connection failed")}).ServeHTTP(
+		response,
+		httptest.NewRequest(http.MethodGet, "/api/v1/readyz", nil),
+	)
+
+	assertProblem(t, response, http.StatusServiceUnavailable)
+}
+
+func TestReadinessReturnsReadyWhenDatabasePingSucceeds(t *testing.T) {
+	t.Parallel()
+
+	response := httptest.NewRecorder()
+	testServer(fakeDatabase{}).ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/v1/readyz", nil))
+
+	if response.Code != http.StatusOK {
+		t.Fatalf("expected status %d, got %d", http.StatusOK, response.Code)
+	}
+}
+
+func TestUnknownAPIPathUsesProblemResponse(t *testing.T) {
+	t.Parallel()
+
+	response := httptest.NewRecorder()
+	testServer(nil).ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/v1/not-found", nil))
+
+	assertProblem(t, response, http.StatusNotFound)
+}
+
+func TestHealthEndpointRejectsUnsupportedMethod(t *testing.T) {
+	t.Parallel()
+
+	response := httptest.NewRecorder()
+	testServer(nil).ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/api/v1/healthz", nil))
+
+	assertProblem(t, response, http.StatusMethodNotAllowed)
+	if response.Header().Get("Allow") != http.MethodGet {
+		t.Fatalf("expected Allow header to be GET, got %q", response.Header().Get("Allow"))
+	}
+}
+
+func assertProblem(t *testing.T, response *httptest.ResponseRecorder, status int) {
+	t.Helper()
+
+	if response.Code != status {
+		t.Fatalf("expected status %d, got %d", status, response.Code)
+	}
+	if response.Header().Get("Content-Type") != "application/problem+json" {
+		t.Fatalf("expected problem content type, got %q", response.Header().Get("Content-Type"))
+	}
+
+	var problem Problem
+	if err := json.Unmarshal(response.Body.Bytes(), &problem); err != nil {
+		t.Fatalf("decode problem response: %v", err)
+	}
+	if problem.RequestID == "" || response.Header().Get("X-Request-ID") != problem.RequestID {
+		t.Fatalf("problem request ID %q does not match response header %q", problem.RequestID, response.Header().Get("X-Request-ID"))
+	}
+}

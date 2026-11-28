@@ -1,0 +1,34 @@
+@import "tailwindcss";
+@import "@sweetlife/ui-tokens/tokens.css";
+
+@theme inline {
+	--font-sans: var(--sl-font-sans);
+	--color-bg: var(--bg);
+	--color-surface: var(--surface);
+	--color-surface-tint: var(--surface-tint);
+	--color-border: var(--border);
+	--color-border-input: var(--border-input);
+	--color-text: var(--text);
+	--color-text-muted: var(--text-muted);
+	--color-primary: var(--primary);
+	--color-on-primary: var(--on-primary);
+	--color-focus-ring: var(--focus-ring);
+	--color-nav-bg: var(--nav-bg);
+	--color-nav-text: var(--nav-text);
+	--color-nav-active-bg: var(--nav-active-bg);
+	--color-success: var(--success);
+	--color-success-bg: var(--success-bg);
+	--color-warning: var(--warning);
+	--color-warning-bg: var(--warning-bg);
+	--color-danger: var(--danger);
+	--color-danger-bg: var(--danger-bg);
+	--color-info: var(--info);
+	--color-info-bg: var(--info-bg);
+	--color-company-accent: var(--company-accent);
+	--color-sl-navy: var(--sl-navy);
+	--color-sl-blue: var(--sl-blue);
+	--color-sl-water: var(--sl-water);
+	--color-sl-sky: var(--sl-sky);
+	--color-sl-leaf: var(--sl-leaf);
+	--color-sl-leaf-deep: var(--sl-leaf-deep);
+}
