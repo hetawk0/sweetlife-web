@@ -1,5 +1,3 @@
-BEGIN;
-
 CREATE TYPE company_role AS ENUM (
     'owner',
     'manager',
@@ -102,5 +100,3 @@ $$;
 CREATE TRIGGER audit_log_no_update
     BEFORE UPDATE OR DELETE ON audit_log
     FOR EACH ROW EXECUTE FUNCTION prevent_audit_log_mutation();
-
-COMMIT;

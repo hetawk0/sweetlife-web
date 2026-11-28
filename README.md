@@ -19,11 +19,12 @@ Requirements: Go 1.27.3 or compatible, Node.js and npm.
 2. Install frontend dependencies with `npm install`.
 3. Start the Go API from the repository root with `npm run dev:api`.
 4. Start SvelteKit in a second terminal with `npm run dev:web`. The development server proxies `/api` requests to Go.
-5. Run checks with `npm run check`, Go tests with `npm test`, and build the frontend and embedded Go executable with `npm run build`.
+5. After the development database is provisioned, review the SQL and apply migrations explicitly with `npm run db:migrate`. The API server and build never apply migrations automatically.
+6. Run checks with `npm run check`, Go tests with `npm test`, and build the frontend and Go executables with `npm run build`.
 
 The dashboard shows no fabricated financial figures. `GET /api/v1/healthz` reports process liveness; `GET /api/v1/readyz` checks database readiness and returns a problem response while PostgreSQL is unconfigured or unavailable.
 
-Run the production build with `./bin/sweetlife` from the repository root. Hosting and database access remain subject to confirmation; do not connect to or migrate a non-development database without approval.
+Run the production web/API build with `./bin/sweetlife` from the repository root. `bin/sweetlife-migrate` is a separate, one-shot migration tool and should only be run against the reviewed target database before deployment. Hosting and database access remain subject to confirmation; do not connect to or migrate a non-development database without approval.
 
 ## Git, secrets and deployment
 

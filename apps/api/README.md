@@ -22,4 +22,6 @@ The shared query parser and page response types are in `internal/httpapi/paginat
 
 Build the frontend and Go server together from the repository root with `npm run build`. The static assets are emitted under `internal/website/public/` and embedded in `bin/sweetlife`. Start the service with `npm run dev:api` during local development or `./bin/sweetlife` after a production build.
 
+Database migrations are embedded, versioned and applied transactionally by the separate `npm run db:migrate` command. The API server never applies migrations during startup. Review the migration and confirm the target database before running the command.
+
 Business resources will be added in roadmap order. Do not expose placeholder routes that imply a feature is implemented.

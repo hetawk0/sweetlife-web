@@ -1468,7 +1468,7 @@ Collect the minimum personal data (staff and customer contact details, work reco
 - **Staging and production:** separate environment variables and secrets, databases and PowerSync instances; the Go service and embedded frontend are deployed together.
 - **Web and API:** every reviewed change builds one versioned Go artifact containing the SvelteKit static assets; production deploys from `main` after validation. Preview deployments depend on the approved host and must not require a separate production frontend.
 - CI on every change (GitHub Actions): lint, tests, build, OpenAPI contract check, generated-client check.
-- **Database migrations** run as a separate, reviewed pipeline step: rehearse on staging, then apply to production before deploying code that needs them.
+- **Database migrations** use the versioned Go migration command as a separate, reviewed step. Each SQL migration and its `schema_migrations` record are applied in one transaction; the web/API server never migrates on startup. Rehearse on staging, then apply to production before deploying code that needs the change.
 - Mobile builds through the Apple App Store and Google Play; use staged rollout and a beta channel for the first release. Build and test Android first, since most field users are on Android, and keep the app download small.
 
 ### 10.3 Training and handover
