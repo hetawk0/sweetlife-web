@@ -20,6 +20,8 @@ The shared query parser and page response types are in `internal/httpapi/paginat
 - `GET /api/v1/healthz`: process liveness; does not depend on database availability.
 - `GET /api/v1/readyz`: database readiness; returns 503 while PostgreSQL is unconfigured or unavailable.
 
+Authentication and company-management routes are not exposed yet. The internal Argon2id helper establishes the password-storage baseline; sessions, refresh-token rotation, MFA, password reset and authorization must be implemented and tested before any protected business routes are added.
+
 Build the frontend and Go server together from the repository root with `npm run build`. The static assets are emitted under `internal/website/public/` and embedded in `bin/sweetlife`. Start the service with `npm run dev:api` during local development or `./bin/sweetlife` after a production build.
 
 Database migrations are embedded, versioned and applied transactionally by the separate `npm run db:migrate` command. The API server never applies migrations during startup. Review the migration and confirm the target database before running the command.

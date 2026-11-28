@@ -1393,7 +1393,7 @@ Negative stock attempts, large or unusual expenses, stock adjustments, agent bal
 
 ### 9.1 Authentication and secrets
 
-- Passwords hashed with a modern, slow algorithm; breached or weak passwords rejected.
+- Passwords use Argon2id with bounded verification parameters. Accept passphrases and spaces; require 15–128 Unicode code points without arbitrary composition rules; screen new passwords against a breached-password source that does not disclose the password to a third party.
 - Short-lived access tokens and rotating refresh tokens; tokens stored in the device keychain on mobile.
 - Two-factor authentication for Owner and Manager (FR-AUT-02).
 - Provider keys (email, WhatsApp, storage) live only on the server or secret store.
