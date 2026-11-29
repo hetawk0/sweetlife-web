@@ -11,6 +11,7 @@
     "db:migrate": "go run ./apps/api/cmd/migrate",
     "check": "npm run check --workspace=@sweetlife/web && go vet ./...",
     "test": "go test ./...",
+    "build:vercel": "npm run build --workspace=@sweetlife/web && mkdir -p bin && go build -o bin/sweetlife ./apps/api/cmd/api",
     "build": "npm run build --workspace=@sweetlife/web && mkdir -p bin && go build -o bin/sweetlife ./apps/api/cmd/api && go build -o bin/sweetlife-migrate ./apps/api/cmd/migrate"
   },
   "optionalDependencies": {

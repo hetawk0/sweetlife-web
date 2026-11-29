@@ -8,7 +8,7 @@ The Flutter application in `mobile/` is a separate Git repository and is exclude
 
 - **Web:** SvelteKit, TypeScript, Tailwind CSS and shared brand tokens, built as static files.
 - **API:** Go `net/http`, versioned REST endpoints, PostgreSQL access through pgx.
-- **Production:** one Go executable serves the website and `/api/v1`; production does not run a separate Node.js server or require paid serverless functions.
+- **Production:** one Go executable serves the website and `/api/v1`; production does not run a separate Node.js server or deploy frontend and API independently.
 - **Database:** PostgreSQL. Migrations are versioned in `db/migrations/` and are not applied automatically.
 
 ## Local development
@@ -32,5 +32,7 @@ Run the production web/API build with `./bin/sweetlife` from the repository root
 
 - `.env` files, dependencies, generated frontend assets and build output are ignored. `.env.example` contains placeholders only.
 - `mobile/` is its own Git repository and must be pushed from inside that directory, never from this web repository.
-- The requested application origin is `https://sweetlife.ekddigital.com`. Deploy the built Go executable as one service behind the selected host's domain/reverse proxy after verifying DNS and TLS. Choose the Go-compatible host after confirming access, costs, database connectivity and backups.
+- The selected initial deployment target is Vercel's Go framework runtime. It is currently Beta. The repository-level `vercel.json` builds the SvelteKit static site into the Go embed directory, then builds only the API server binary. Set the Vercel project root directory to the repository root; keep the existing Git connection unchanged.
+- Deploy previews first with the Vercel CLI from the repository root. Before production, verify the `PORT`-bound Go server, database connectivity, DNS/TLS, OAuth callback, and notification delivery. The email outbox worker polls continuously; confirm its lifecycle under Vercel before relying on it in production.
+- The requested application origin is `https://sweetlife.ekddigital.com`. Apply reviewed database migrations separately before deploying code that depends on them.
 - Use `main` for the web repository's production branch. Keep migrations reviewed and separately applied before deploying code that depends on them.
