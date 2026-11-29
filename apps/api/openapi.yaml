@@ -75,7 +75,7 @@ paths:
                 properties:
                   session: { $ref: "#/components/schemas/Session" }
         "202":
-          description: MFA enrollment or verification is required; challenge cookie is set.
+          description: An MFA challenge is required for Super Admin enrollment or an account with MFA enabled.
           content:
             application/json:
               schema:

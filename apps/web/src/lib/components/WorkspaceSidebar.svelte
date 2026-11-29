@@ -1,0 +1,111 @@
+<script lang="ts">
+	import logoUrl from '../../../../../packages/ui-tokens/assets/logo/SweetLife.webp';
+
+	interface Membership {
+		companyId: string;
+		name: string;
+		role: string;
+	}
+
+	interface Props {
+		session: {
+			fullName: string;
+			memberships: Membership[];
+		};
+		active: 'overview' | 'profile';
+	}
+
+	let { session, active }: Props = $props();
+
+	const sections = [
+		{ name: 'Sales', mark: 'SA', roles: ['owner', 'manager', 'accountant', 'agent'] },
+		{ name: 'Agents', mark: 'AG', roles: ['owner', 'manager', 'accountant', 'agent'] },
+		{ name: 'Stock', mark: 'ST', roles: ['owner', 'manager', 'warehouse', 'agent'] },
+		{ name: 'Production', mark: 'PR', roles: ['owner', 'manager', 'warehouse'] },
+		{ name: 'Money', mark: 'MO', roles: ['owner', 'manager', 'accountant', 'agent'] },
+		{ name: 'Expenses', mark: 'EX', roles: ['owner', 'manager', 'accountant', 'agent'] },
+		{ name: 'Contacts', mark: 'CO', roles: ['owner', 'manager', 'accountant', 'agent'] },
+		{ name: 'Accounting', mark: 'AC', roles: ['owner', 'manager', 'accountant'] },
+		{ name: 'Reports', mark: 'RE', roles: ['owner', 'manager', 'accountant', 'viewer', 'agent'] }
+	];
+
+	const activeLinkClasses =
+		'flex min-h-10 items-center gap-3 rounded-lg bg-nav-active-bg px-3 text-sm font-semibold shadow-[inset_3px_0_0_var(--sl-sky)] max-md:min-h-9 max-md:px-2 max-md:text-xs';
+	const idleLinkClasses =
+		'flex min-h-10 items-center gap-3 rounded-lg px-3 text-sm text-nav-text/80 hover:bg-nav-active-bg hover:text-nav-text max-md:min-h-9 max-md:px-2 max-md:text-xs';
+</script>
+
+<aside
+	class="flex flex-col bg-nav-bg px-4 py-5 text-nav-text max-md:px-3 max-md:py-3 md:min-h-screen"
+	aria-label="Main navigation"
+>
+	<div class="grid h-28 place-items-center rounded-xl bg-white px-3 py-2 max-md:mx-auto max-md:h-[4.4rem] max-md:w-44">
+		<img src={logoUrl} alt="Sweet Life Group of Company" class="block h-full w-full object-contain" />
+	</div>
+
+	<div class="my-5 flex items-center gap-3 rounded-xl border border-white/20 px-3 py-3 max-md:hidden">
+		<span class="size-2 rounded-full bg-sl-leaf" aria-hidden="true"></span>
+		<span class="grid min-w-0 flex-1 gap-0.5">
+			<strong class="truncate text-[0.82rem]">{session.memberships[0]?.name ?? 'Sweet Life'}</strong>
+			<small class="text-xs capitalize text-nav-text/80">
+				{session.memberships[0]?.role ?? 'No company role'}
+			</small>
+		</span>
+		<span class="text-nav-text/80" aria-hidden="true">⌄</span>
+	</div>
+
+	<nav
+		class="mt-4 grid gap-1 max-md:flex max-md:overflow-x-auto max-md:pb-1 md:mt-0"
+		aria-label="Workspace sections"
+	>
+		<p class="mb-1 ml-2 mt-3 text-[0.62rem] font-bold tracking-[0.12em] text-nav-text/70 max-md:hidden">
+			WORKSPACE
+		</p>
+		<a
+			href="/dashboard"
+			class={active === 'overview' ? activeLinkClasses : idleLinkClasses}
+			aria-current={active === 'overview' ? 'page' : undefined}
+		>
+			<span class="w-6 text-center text-[0.64rem] font-bold" aria-hidden="true">OV</span>
+			<span>Overview</span>
+		</a>
+
+		<p class="mb-1 ml-2 mt-5 text-[0.62rem] font-bold tracking-[0.12em] text-nav-text/70 max-md:hidden">
+			OPERATIONS
+		</p>
+		{#each sections.filter((section) => session.memberships.some((membership) => section.roles.includes(membership.role))) as section}
+			<div
+				class="flex min-h-10 items-center gap-3 rounded-lg px-3 text-sm text-nav-text/80 max-md:min-h-9 max-md:px-2 max-md:text-xs"
+				aria-disabled="true"
+				title="This section is not available yet"
+			>
+				<span class="w-6 text-center text-[0.64rem] font-bold" aria-hidden="true">{section.mark}</span>
+				<span>{section.name}</span>
+				<span class="ml-auto text-[0.62rem] text-nav-text/70 max-md:hidden">Soon</span>
+			</div>
+		{/each}
+
+		<p class="mb-1 ml-2 mt-5 text-[0.62rem] font-bold tracking-[0.12em] text-nav-text/70 max-md:hidden">
+			ACCOUNT
+		</p>
+		{#if session.memberships.some((membership) => membership.role === 'owner')}
+			<a href="/team" class={idleLinkClasses}>
+				<span class="w-6 text-center text-[0.64rem] font-bold" aria-hidden="true">TM</span>
+				<span>Team administration</span>
+			</a>
+		{/if}
+		<a
+			href="/settings"
+			class={active === 'profile' ? activeLinkClasses : idleLinkClasses}
+			aria-current={active === 'profile' ? 'page' : undefined}
+		>
+			<span class="w-6 text-center text-[0.64rem] font-bold" aria-hidden="true">AC</span>
+			<span>Profile &amp; security</span>
+		</a>
+	</nav>
+
+	<div class="mt-auto flex items-center gap-2 border-t border-white/15 pt-4 text-xs text-nav-text/80 max-md:hidden">
+		<span class="size-2 rounded-full bg-warning" aria-hidden="true"></span>
+		<span>Workspace setup in progress</span>
+	</div>
+</aside>

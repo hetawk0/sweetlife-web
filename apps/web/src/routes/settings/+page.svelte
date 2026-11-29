@@ -1,11 +1,19 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import logoUrl from '../../../../../packages/ui-tokens/assets/logo/SweetLife.webp';
+	import WorkspaceSidebar from '../../lib/components/WorkspaceSidebar.svelte';
 	import { authFetch, currentSessionResponse, problemDetail } from '../../lib/auth-api';
+
+	interface Membership {
+		companyId: string;
+		name: string;
+		role: string;
+	}
 
 	interface ProfileSession {
 		fullName: string;
 		email: string;
+		platformRole: string;
+		memberships: Membership[];
 	}
 
 	let session = $state<ProfileSession | null>(null);
@@ -157,7 +165,22 @@
 			'fullName' in candidate &&
 			typeof candidate.fullName === 'string' &&
 			'email' in candidate &&
-			typeof candidate.email === 'string'
+			typeof candidate.email === 'string' &&
+			'platformRole' in candidate &&
+			typeof candidate.platformRole === 'string' &&
+			'memberships' in candidate &&
+			Array.isArray(candidate.memberships) &&
+			candidate.memberships.every(
+				(membership) =>
+					typeof membership === 'object' &&
+					membership !== null &&
+					'companyId' in membership &&
+					typeof membership.companyId === 'string' &&
+					'name' in membership &&
+					typeof membership.name === 'string' &&
+					'role' in membership &&
+					typeof membership.role === 'string'
+			)
 		);
 	}
 </script>
@@ -185,19 +208,21 @@
 		</section>
 	</main>
 {:else if session}
-	<div class="min-h-screen bg-bg font-sans text-text">
-		<header class="border-b border-border bg-surface">
-			<div class="mx-auto flex max-w-5xl items-center justify-between gap-4 px-5 py-4 sm:px-8">
-				<a href="/dashboard" aria-label="Sweet Life overview" class="block h-12 w-36">
-					<img src={logoUrl} alt="Sweet Life Group of Company" class="h-full w-full object-contain" />
-				</a>
+	<div class="min-h-screen bg-bg font-sans text-text md:grid md:grid-cols-[17rem_minmax(0,1fr)]">
+		<WorkspaceSidebar session={session} active="profile" />
+		<main class="min-w-0">
+			<header class="flex h-16 items-center justify-between border-b border-border bg-surface px-10 max-md:h-14 max-md:px-4">
+				<div class="flex items-center gap-3 text-xs text-text-muted">
+					<a href="/dashboard" class="font-semibold text-primary hover:underline">Workspace</a>
+					<span aria-hidden="true">/</span>
+					<strong class="font-semibold text-text">Profile &amp; security</strong>
+				</div>
 				<a href="/dashboard" class="text-sm font-semibold text-primary underline underline-offset-4">
 					Back to overview
 				</a>
-			</div>
-		</header>
+			</header>
 
-		<main class="mx-auto max-w-3xl px-5 py-8 sm:px-8 sm:py-12">
+			<div class="mx-auto max-w-3xl px-5 py-8 sm:px-8 sm:py-12">
 			<p class="mb-2 text-xs font-bold tracking-[0.14em] text-sl-leaf-deep">YOUR ACCOUNT</p>
 			<h1 class="mb-2 text-3xl font-bold tracking-tight">Profile &amp; security</h1>
 			<p class="mb-8 text-sm leading-6 text-text-muted">
@@ -399,6 +424,7 @@
 					{loadError}
 				</p>
 			{/if}
+			</div>
 		</main>
 	</div>
 {/if}

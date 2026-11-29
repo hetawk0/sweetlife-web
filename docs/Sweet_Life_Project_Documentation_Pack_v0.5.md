@@ -179,7 +179,7 @@ This SRS defines what the system must do. "Shall" means mandatory. Each requirem
 | ID | Requirement | Pri |
 | --- | --- | --- |
 | FR-AUT-01 | Secure sign-in with email or phone and password; password reset by email. | MVP |
-| FR-AUT-02 | Optional two-factor authentication, required for Owner and Manager roles. | MVP |
+| FR-AUT-02 | Two-factor authentication is optional for company users and required for Super Admin accounts. | MVP |
 | FR-AUT-03 | Role-based access with at least: Owner, Manager, Accountant, Warehouse staff, Sales agent, Viewer. | MVP |
 | FR-AUT-04 | Owner can create, deactivate and re-activate users and reset their access; deactivated users keep their history. | MVP |
 | FR-AUT-05 | Fine-grained permissions per role (for example, only Manager may approve expenses; agents see only their own stock). | MVP |
@@ -1435,7 +1435,7 @@ Negative stock attempts, large or unusual expenses, stock adjustments, agent bal
 
 - Passwords use Argon2id with bounded verification parameters. Accept passphrases and spaces; require 15–128 Unicode code points without arbitrary composition rules; screen new passwords against a breached-password source that does not disclose the password to a third party.
 - Short-lived access tokens and rotating refresh tokens; persist only token hashes in PostgreSQL and store mobile tokens in the device keychain.
-- Two-factor authentication for Owner and Manager (FR-AUT-02); encrypt TOTP secrets at rest using a server-held key.
+- Two-factor authentication is optional for company users and required for Super Admin accounts (FR-AUT-02); encrypt TOTP secrets at rest using a server-held key.
 - Use server-only, independently generated 32-byte `MFA_ENCRYPTION_KEY` and `AUTH_RATE_LIMIT_KEY` values. They can be generated locally with `openssl rand -base64 32`; the application accepts padded or unpadded standard Base64. `MFA_ENCRYPTION_KEY` also derives a domain-separated AES-GCM key for action-link payloads in the email outbox, so keep it stable and backed up. Authentication fails closed when the rate-limit key is absent; privileged sign-in fails closed when the MFA encryption key is absent. Never expose these keys to browser or mobile bundles.
 - Configure Google OAuth with server-only `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`. The callback is `/api/v1/auth/google_oauth2/callback`; require state, PKCE, nonce and Google's verified-email claim. Existing accounts may link only to the same verified email; new Google accounts require a valid invitation. OAuth never changes roles.
 - New staff accounts are created from company invitations. Public sign-up cannot create a company, Owner, or SuperAdmin account.

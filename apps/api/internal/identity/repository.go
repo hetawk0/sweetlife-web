@@ -688,11 +688,6 @@ func (repo *Repository) RequiresMFA(ctx context.Context, userID string) (bool, e
 	var required bool
 	err := repo.pool.QueryRow(ctx, `
 		SELECT platform_role = 'super_admin'
-		    OR EXISTS (
-		        SELECT 1 FROM memberships
-		        WHERE user_id = users.id AND status = 'active'
-		          AND role IN ('owner', 'manager')
-		    )
 		FROM users
 		WHERE id = $1
 	`, userID).Scan(&required)

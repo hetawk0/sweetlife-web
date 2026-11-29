@@ -59,7 +59,7 @@
 
 <main class="grid min-h-screen place-items-center bg-bg px-5 py-10 font-sans text-text">
 	<section class="w-full max-w-md rounded-2xl border border-border bg-surface p-7 shadow-sm sm:p-9">
-		<a href="/login" class="mb-7 grid h-16 w-44 place-items-center rounded-lg bg-white p-2">
+		<a href="/login" class="mb-10 grid h-16 w-44 place-items-center rounded-lg bg-white p-2">
 			<img src={logoUrl} alt="Sweet Life Group of Company" class="h-full w-full object-contain" />
 		</a>
 		<p class="mb-2 text-xs font-bold tracking-[0.14em] text-sl-leaf-deep">ACCOUNT ACCESS</p>
