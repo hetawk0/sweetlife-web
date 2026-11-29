@@ -10,7 +10,7 @@
 >
 > **Hosting and technology.** Vercel Go runtime is selected for initial deployment testing. Its runtime is Beta; production use remains gated on a successful preview, verified database access, confirmed costs and reliable notification delivery.
 >
-> **Mobile implementation status (2026-11-30).** The Flutter app now has secure sign-in/MFA, a brand-aligned responsive shell, company switching, role-aware navigation and an owner-facing dashboard layout. It is not yet a field-ready operations app: business workflows, mobile reports, local business-record storage and PowerSync are not connected. Dashboard values remain unavailable until authorized reporting endpoints return real, company-scoped data; never substitute sample values. The Go API has product, inventory and agent-stock capabilities, but the Flutter client does not yet consume them. Platform `SuperAdmin` access remains separate from company roles and does not by itself grant access to company books (7.7, 9.1).
+> **Mobile implementation status (2026-11-30).** The Flutter app now has secure sign-in/MFA, a brand-aligned responsive shell, company switching, role-aware navigation and an owner-facing dashboard layout. Navigation and company selection adapt to iOS and Android conventions. It is not yet a field-ready operations app: business workflows, mobile reports, local business-record storage and PowerSync are not connected. Dashboard values remain unavailable until authorized reporting endpoints return real, company-scoped data; never substitute sample values. The Go API has product, inventory and agent-stock capabilities, but the Flutter client does not yet consume them. Platform `SuperAdmin` access remains separate from company roles and does not by itself grant access to company books (7.7, 9.1).
 
 ## 0. How to use this pack
 
@@ -1329,6 +1329,16 @@ A global search and command bar (`Ctrl/Cmd+K`) jumps to any customer, agent, inv
 - *Agent:* Home · Sell · Collect · My Stock · More (Returns, Remit, Daily Report, Statement)
 - *Warehouse / production staff:* Home · Production · Stock · Issue · More
 - *Manager:* Home · Approvals · Stock · Reports · More
+- *Owner:* Home · Production · Stock · Reports · More
+- *Accountant:* Home · Accounting · Reports · More
+- *Viewer:* Home · Reports · More
+
+**Mobile interaction and implementation principles:**
+
+- Sign-in is the main gate; after authentication, open the user's active company workspace and put their most common permitted task within one tap. Explain unavailable or offline actions plainly; never make staff infer whether a record was saved or synced.
+- Share Sweet Life brand tokens and workflow language across web, Android and iOS, while using platform-familiar navigation, dialogs, keyboard behavior, back gestures/buttons and safe-area handling. Prefer Cupertino conventions on iOS and Material 3 conventions on Android; do not force identical chrome where it makes either platform feel unfamiliar.
+- Keep Flutter features modular by responsibility. A screen coordinates its state and layout; independently meaningful navigation, dashboard, account and workflow sections live in focused feature modules. Avoid monolithic screen files and unnecessary one-use micro-files.
+- Design for the actual phone width, large text, sunlight, intermittent connectivity and one-handed touch. Keep primary actions visible and reachable; communicate loading, saved, syncing, synced, offline and needs-attention states with both labels and icons.
 
 ### 7.5 Key screens: web
 
