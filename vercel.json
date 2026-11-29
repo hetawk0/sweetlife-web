@@ -1,6 +1,5 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "go",
-  "installCommand": "npm ci --include=dev",
-  "buildCommand": "npm run build:vercel"
+  "buildCommand": "npm ci --include=dev && npm run build:vercel"
 }
