@@ -10,13 +10,18 @@ func TestCompanyRolePermissionMatrix(t *testing.T) {
 		allowed    bool
 	}{
 		{"owner manages users", RoleOwner, PermissionUsersManage, true},
+		{"owner manages products", RoleOwner, PermissionProductsManage, true},
 		{"manager approves expenses", RoleManager, PermissionExpensesApprove, true},
+		{"manager manages products", RoleManager, PermissionProductsManage, true},
 		{"manager cannot manage users", RoleManager, PermissionUsersManage, false},
 		{"accountant manages journals", RoleAccountant, PermissionJournalsManage, true},
 		{"accountant cannot issue stock", RoleAccountant, PermissionStockIssue, false},
 		{"warehouse records production", RoleWarehouse, PermissionProductionRecord, true},
+		{"warehouse manages products", RoleWarehouse, PermissionProductsManage, true},
 		{"warehouse cannot approve production", RoleWarehouse, PermissionProductionApprove, false},
 		{"agent records own sales", RoleAgent, PermissionSalesRecord, true},
+		{"agent reads products", RoleAgent, PermissionProductsRead, true},
+		{"agent cannot manage products", RoleAgent, PermissionProductsManage, false},
 		{"agent cannot read company reports", RoleAgent, PermissionReportsRead, false},
 		{"viewer reads dashboard", RoleViewer, PermissionDashboardRead, true},
 		{"viewer cannot record expenses", RoleViewer, PermissionExpensesRecord, false},

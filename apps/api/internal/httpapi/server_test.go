@@ -235,6 +235,40 @@ func TestAccountingHandlerTakesPrecedenceOverCompanyFallback(t *testing.T) {
 	}
 }
 
+func TestProductHandlersTakePrecedenceOverCompanyFallback(t *testing.T) {
+	t.Parallel()
+
+	companyHandler := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "company fallback", http.StatusNotFound)
+	})
+	productHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/companies/test/products" &&
+			r.URL.Path != "/api/v1/companies/test/products/product-id" {
+			t.Errorf("product handler path = %q", r.URL.Path)
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	site := website.NewWithFS(fstest.MapFS{
+		"pages/index.html": &fstest.MapFile{Data: []byte("<html>Sweet Life</html>")},
+	})
+	for _, test := range []struct {
+		method string
+		path   string
+	}{
+		{http.MethodGet, "/api/v1/companies/test/products"},
+		{http.MethodPut, "/api/v1/companies/test/products/product-id"},
+	} {
+		response := httptest.NewRecorder()
+		NewServer(nil, site, APIHandlers{
+			Companies: companyHandler,
+			Products:  productHandler,
+		}).ServeHTTP(response, httptest.NewRequest(test.method, test.path, nil))
+		if response.Code != http.StatusNoContent {
+			t.Fatalf("product route %s %s status = %d", test.method, test.path, response.Code)
+		}
+	}
+}
+
 func TestMutationHookRunsOnlyAfterAPIWriteRequests(t *testing.T) {
 	var dispatches int
 	response := &commitTrackingResponseWriter{header: make(http.Header)}

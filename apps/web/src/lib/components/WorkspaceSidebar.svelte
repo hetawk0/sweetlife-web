@@ -13,7 +13,7 @@
 			platformRole?: string;
 			memberships: Membership[];
 		};
-		active: 'overview' | 'profile' | 'setup' | 'accounting' | 'team';
+		active: 'overview' | 'products' | 'profile' | 'setup' | 'accounting' | 'team';
 	}
 
 	let { session, active }: Props = $props();
@@ -69,6 +69,16 @@
 			<span class="w-6 text-center text-[0.64rem] font-bold" aria-hidden="true">OV</span>
 			<span>Overview</span>
 		</a>
+		{#if session.memberships.length > 0}
+			<a
+				href="/products"
+				class={active === 'products' ? activeLinkClasses : idleLinkClasses}
+				aria-current={active === 'products' ? 'page' : undefined}
+			>
+				<span class="w-6 text-center text-[0.64rem] font-bold" aria-hidden="true">PD</span>
+				<span>Products</span>
+			</a>
+		{/if}
 
 		<p class="mb-1 ml-2 mt-5 text-[0.62rem] font-bold tracking-[0.12em] text-nav-text/70 max-md:hidden">
 			OPERATIONS

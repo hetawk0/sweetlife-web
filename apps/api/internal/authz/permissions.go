@@ -36,6 +36,8 @@ const (
 	PermissionExpensesApprove    Permission = "expenses.approve"
 	PermissionJournalsManage     Permission = "journals.manage"
 	PermissionAccountsManage     Permission = "accounts.manage"
+	PermissionProductsRead       Permission = "products.read"
+	PermissionProductsManage     Permission = "products.manage"
 	PermissionPeriodsManage      Permission = "periods.manage"
 	PermissionUsersManage        Permission = "users.manage"
 	PermissionAuditRead          Permission = "audit.read"
@@ -47,6 +49,8 @@ var companyPermissions = map[CompanyRole]map[Permission]struct{}{
 	RoleOwner: permissionSet(
 		PermissionDashboardRead,
 		PermissionReportsRead,
+		PermissionProductsRead,
+		PermissionProductsManage,
 		PermissionStockRead,
 		PermissionProductionRecord,
 		PermissionProductionApprove,
@@ -71,6 +75,8 @@ var companyPermissions = map[CompanyRole]map[Permission]struct{}{
 	RoleManager: permissionSet(
 		PermissionDashboardRead,
 		PermissionReportsRead,
+		PermissionProductsRead,
+		PermissionProductsManage,
 		PermissionStockRead,
 		PermissionProductionRecord,
 		PermissionProductionApprove,
@@ -90,6 +96,7 @@ var companyPermissions = map[CompanyRole]map[Permission]struct{}{
 	RoleAccountant: permissionSet(
 		PermissionDashboardRead,
 		PermissionReportsRead,
+		PermissionProductsRead,
 		PermissionPaymentsRecord,
 		PermissionExpensesRecord,
 		PermissionJournalsManage,
@@ -97,6 +104,8 @@ var companyPermissions = map[CompanyRole]map[Permission]struct{}{
 		PermissionAuditRead,
 	),
 	RoleWarehouse: permissionSet(
+		PermissionProductsRead,
+		PermissionProductsManage,
 		PermissionStockRead,
 		PermissionProductionRecord,
 		PermissionStockIssue,
@@ -104,6 +113,7 @@ var companyPermissions = map[CompanyRole]map[Permission]struct{}{
 		PermissionExpensesRecord,
 	),
 	RoleAgent: permissionSet(
+		PermissionProductsRead,
 		PermissionSalesReadOwn,
 		PermissionSalesRecord,
 		PermissionReturnsRecord,
@@ -112,6 +122,7 @@ var companyPermissions = map[CompanyRole]map[Permission]struct{}{
 	RoleViewer: permissionSet(
 		PermissionDashboardRead,
 		PermissionReportsRead,
+		PermissionProductsRead,
 	),
 }
 

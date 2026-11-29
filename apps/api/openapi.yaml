@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: Sweet Life API
   version: 1.0.0
-  description: Versioned API. Identity, business setup, and the starter accounting ledger endpoints listed here are implemented. Water operations remain in progress.
+  description: Versioned API. Identity, business setup, the accounting ledger, and the company product catalogue are implemented. Production, stock movements, sales, and related water operations remain in progress.
 servers:
   - url: /
 paths:
@@ -46,6 +46,102 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+  /api/v1/companies/{companyID}/products:
+    get:
+      operationId: listCompanyProducts
+      summary: List a company's products
+      description: Requires products.read. Results use stable SKU and ID cursor pagination.
+      tags: [Products]
+      security: [{ accessCookie: [] }]
+      parameters:
+        - $ref: "#/components/parameters/CompanyID"
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+        - name: cursor
+          in: query
+          schema: { type: string, maxLength: 2048 }
+        - name: search
+          in: query
+          schema: { type: string, maxLength: 100 }
+        - name: status
+          in: query
+          schema: { type: string, enum: [active, inactive, all], default: active }
+      responses:
+        "200":
+          description: The requested product page.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProductPage" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "500": { $ref: "#/components/responses/Problem" }
+    post:
+      operationId: createCompanyProduct
+      summary: Create a company product
+      description: Requires products.manage. Writes are audited and require an idempotency key.
+      tags: [Products]
+      security: [{ accessCookie: [] }]
+      parameters:
+        - $ref: "#/components/parameters/CompanyID"
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/Origin"
+        - $ref: "#/components/parameters/CSRF"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ProductInput" }
+      responses:
+        "201":
+          description: The product was created.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Product" }
+        "200":
+          description: The idempotency key replayed a completed create.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Product" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "500": { $ref: "#/components/responses/Problem" }
+  /api/v1/companies/{companyID}/products/{productID}:
+    put:
+      operationId: updateCompanyProduct
+      summary: Update a company product
+      description: Requires products.manage. Writes are audited and require an idempotency key.
+      tags: [Products]
+      security: [{ accessCookie: [] }]
+      parameters:
+        - $ref: "#/components/parameters/CompanyID"
+        - name: productID
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/Origin"
+        - $ref: "#/components/parameters/CSRF"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ProductUpdateInput" }
+      responses:
+        "200":
+          description: The product was updated or an identical idempotent update was replayed.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Product" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "500": { $ref: "#/components/responses/Problem" }
   /api/v1/auth/sessions:
     post:
       operationId: createSession
@@ -1315,6 +1411,54 @@ components:
         parentAccountCode: { type: string }
         parentAccountName: { type: string }
         isSystem: { type: boolean }
+        isActive: { type: boolean }
+    Product:
+      type: object
+      required: [id, sku, name, packageSize, unit, priceUsdMinor, priceLrdMinor, unitCostMinor, isActive]
+      properties:
+        id: { type: string, format: uuid }
+        sku: { type: string, maxLength: 40 }
+        name: { type: string, maxLength: 160 }
+        packageSize: { type: string, maxLength: 80 }
+        unit: { type: string, maxLength: 40 }
+        priceUsdMinor: { type: [integer, "null"], format: int64, minimum: 0, maximum: 9000000000000000 }
+        priceLrdMinor: { type: [integer, "null"], format: int64, minimum: 0, maximum: 9000000000000000 }
+        unitCostMinor: { type: [integer, "null"], format: int64, minimum: 0, maximum: 9000000000000000 }
+        isActive: { type: boolean }
+    ProductPage:
+      type: object
+      required: [items, page, totalCount, baseCurrency]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/Product" }
+        page: { $ref: "#/components/schemas/PageInfo" }
+        totalCount: { type: integer, minimum: 0 }
+        baseCurrency: { type: string, enum: [USD, LRD] }
+    ProductInput:
+      type: object
+      additionalProperties: false
+      required: [sku, name, packageSize, unit]
+      properties:
+        sku: { type: string, minLength: 1, maxLength: 40, pattern: "^[A-Za-z0-9][A-Za-z0-9._-]*$" }
+        name: { type: string, minLength: 1, maxLength: 160 }
+        packageSize: { type: string, minLength: 1, maxLength: 80 }
+        unit: { type: string, minLength: 1, maxLength: 40 }
+        priceUsdMinor: { type: [integer, "null"], minimum: 0, maximum: 9000000000000000 }
+        priceLrdMinor: { type: [integer, "null"], minimum: 0, maximum: 9000000000000000 }
+        unitCostMinor: { type: [integer, "null"], minimum: 0, maximum: 9000000000000000 }
+    ProductUpdateInput:
+      type: object
+      additionalProperties: false
+      required: [sku, name, packageSize, unit, isActive]
+      properties:
+        sku: { type: string, minLength: 1, maxLength: 40, pattern: "^[A-Za-z0-9][A-Za-z0-9._-]*$" }
+        name: { type: string, minLength: 1, maxLength: 160 }
+        packageSize: { type: string, minLength: 1, maxLength: 80 }
+        unit: { type: string, minLength: 1, maxLength: 40 }
+        priceUsdMinor: { type: [integer, "null"], minimum: 0, maximum: 9000000000000000 }
+        priceLrdMinor: { type: [integer, "null"], minimum: 0, maximum: 9000000000000000 }
+        unitCostMinor: { type: [integer, "null"], minimum: 0, maximum: 9000000000000000 }
         isActive: { type: boolean }
     AccountCreateInput:
       type: object

@@ -17,6 +17,7 @@ import (
 	"github.com/hetawk0/sweetlife-web/apps/api/internal/httpapi"
 	"github.com/hetawk0/sweetlife-web/apps/api/internal/identity"
 	"github.com/hetawk0/sweetlife-web/apps/api/internal/notifications"
+	"github.com/hetawk0/sweetlife-web/apps/api/internal/products"
 	"github.com/hetawk0/sweetlife-web/apps/api/internal/website"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/joho/godotenv"
@@ -147,6 +148,19 @@ func Run() error {
 			return err
 		}
 		routes.Accounting = accountingHandler.Routes()
+		productRepository, err := products.NewRepository(pool)
+		if err != nil {
+			return err
+		}
+		productService, err := products.NewService(productRepository)
+		if err != nil {
+			return err
+		}
+		productHandler, err := products.NewHTTPHandler(authHandler, productService)
+		if err != nil {
+			return err
+		}
+		routes.Products = productHandler.Routes()
 	}
 
 	server := &http.Server{
