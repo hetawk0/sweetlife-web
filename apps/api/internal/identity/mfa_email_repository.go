@@ -50,7 +50,7 @@ func (repo *Repository) QueueMFAEmailCode(
 	if repo.mfaEmailPayloadCipher == nil {
 		return false, ErrMFAEmailUnavailable
 	}
-	if len(challengeHash) != 32 || len(codeHash) != 32 || !isEmailMFAOTP(code) {
+	if len(challengeHash) != 32 || len(codeHash) != 32 || !isSixDigitOTP(code) {
 		return false, ErrInvalidMFA
 	}
 

@@ -277,9 +277,56 @@ func TestProfileMutationRequiresSessionAndCSRF(t *testing.T) {
 	}
 }
 
-func TestSystemSecuritySettingsAreSuperAdminControlled(t *testing.T) {
+func TestMFASettingsArePerAccountAndGlobalPolicyRouteIsRemoved(t *testing.T) {
 	t.Parallel()
 
+	accessToken, _, err := auth.NewOpaqueToken()
+	if err != nil {
+		t.Fatalf("create access token: %v", err)
+	}
+	store := &fakeAuthenticatorStore{
+		userByID: User{ID: "user-1", IsActive: true, MFAEnabled: true},
+	}
+	sessions, err := NewSessionManager(&fakeSessionStore{session: Session{
+		ID: "session-1", UserID: "user-1", PlatformRole: "user",
+	}})
+	if err != nil {
+		t.Fatalf("create session manager: %v", err)
+	}
+	authService, err := NewAuthService(store, sessions, make([]byte, 32), make([]byte, 32))
+	if err != nil {
+		t.Fatalf("create auth service: %v", err)
+	}
+	handler, err := NewHTTPHandler(authService, sessions, "https://sweetlife.example")
+	if err != nil {
+		t.Fatalf("create auth handler: %v", err)
+	}
+
+	request := httptest.NewRequest(http.MethodGet, "/api/v1/auth/mfa", nil)
+	request.AddCookie(&http.Cookie{Name: accessCookieName, Value: accessToken})
+	response := httptest.NewRecorder()
+	handler.Routes().ServeHTTP(response, request)
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"enabled":true`) {
+		t.Fatalf("per-account MFA status response = %d / %s", response.Code, response.Body.String())
+	}
+
+	request = httptest.NewRequest(http.MethodGet, "/api/v1/auth/system/security-settings", nil)
+	request.AddCookie(&http.Cookie{Name: accessCookieName, Value: accessToken})
+	response = httptest.NewRecorder()
+	handler.Routes().ServeHTTP(response, request)
+	if response.Code != http.StatusNotFound {
+		t.Fatalf("legacy system MFA policy route returned %d, want 404", response.Code)
+	}
+}
+
+func TestMFAEnrollmentRoutesRequireAccountSessionAndReturnRecoveryCodes(t *testing.T) {
+	t.Parallel()
+
+	const password = "correct horse battery staple"
+	passwordHash, err := auth.HashPassword(password)
+	if err != nil {
+		t.Fatalf("hash test password: %v", err)
+	}
 	accessToken, _, err := auth.NewOpaqueToken()
 	if err != nil {
 		t.Fatalf("create access token: %v", err)
@@ -288,36 +335,58 @@ func TestSystemSecuritySettingsAreSuperAdminControlled(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create CSRF token: %v", err)
 	}
-	store := &fakeAuthenticatorStore{}
+	now := time.Now().UTC()
+	store := &fakeAuthenticatorStore{
+		userByID:    User{ID: "user-1", PasswordHash: passwordHash, IsActive: true},
+		rateAllowed: true,
+	}
 	sessionStore := &fakeSessionStore{session: Session{
-		ID: "session-1", UserID: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
-		PlatformRole: "super_admin", CSRFTokenHash: csrfHash[:],
+		ID: "session-1", UserID: "user-1", CreatedAt: now, CSRFTokenHash: csrfHash[:],
 	}}
 	sessions, err := NewSessionManager(sessionStore)
 	if err != nil {
 		t.Fatalf("create session manager: %v", err)
 	}
-	authService, err := NewAuthService(store, sessions, nil, make([]byte, 32))
+	authService, err := NewAuthService(
+		store, sessions, []byte("01234567890123456789012345678901"), make([]byte, 32),
+	)
 	if err != nil {
 		t.Fatalf("create auth service: %v", err)
+	}
+	accounts, err := NewAccountService(&fakeAccountStore{}, authService, false, nil, "https://sweetlife.example")
+	if err != nil {
+		t.Fatalf("create account service: %v", err)
 	}
 	handler, err := NewHTTPHandler(authService, sessions, "https://sweetlife.example")
 	if err != nil {
 		t.Fatalf("create auth handler: %v", err)
 	}
+	handler.SetAccountService(accounts)
 
-	request := httptest.NewRequest(http.MethodGet, "/api/v1/auth/system/security-settings", nil)
+	request := httptest.NewRequest(
+		http.MethodPost,
+		"/api/v1/auth/mfa/enrollments",
+		strings.NewReader(`{"currentPassword":"`+password+`"}`),
+	)
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Origin", "https://sweetlife.example")
+	request.Header.Set("X-CSRF-Token", csrfToken)
 	request.AddCookie(&http.Cookie{Name: accessCookieName, Value: accessToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrfToken})
 	response := httptest.NewRecorder()
 	handler.Routes().ServeHTTP(response, request)
-	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"mfaRequired":false`) {
-		t.Fatalf("default MFA policy response = %d / %s", response.Code, response.Body.String())
+	if response.Code != http.StatusOK {
+		t.Fatalf("start MFA enrollment response = %d / %s", response.Code, response.Body.String())
+	}
+	var enrollment TOTPEnrollment
+	if err := json.Unmarshal(response.Body.Bytes(), &enrollment); err != nil {
+		t.Fatalf("decode MFA enrollment: %v", err)
 	}
 
 	request = httptest.NewRequest(
-		http.MethodPatch,
-		"/api/v1/auth/system/security-settings",
-		strings.NewReader(`{"mfaRequired":true}`),
+		http.MethodPost,
+		"/api/v1/auth/mfa/enrollments/confirm",
+		strings.NewReader(`{"code":"`+testTOTPCode(t, enrollment.Secret, now)+`"}`),
 	)
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Origin", "https://sweetlife.example")
@@ -326,42 +395,9 @@ func TestSystemSecuritySettingsAreSuperAdminControlled(t *testing.T) {
 	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrfToken})
 	response = httptest.NewRecorder()
 	handler.Routes().ServeHTTP(response, request)
-	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"mfaRequired":true`) {
-		t.Fatalf("enable MFA policy response = %d / %s", response.Code, response.Body.String())
-	}
-	if !store.requiresMFA {
-		t.Fatal("MFA policy was not enabled in the store")
-	}
-}
-
-func TestSystemSecuritySettingsRejectNonSuperAdmin(t *testing.T) {
-	t.Parallel()
-
-	accessToken, _, err := auth.NewOpaqueToken()
-	if err != nil {
-		t.Fatalf("create access token: %v", err)
-	}
-	sessions, err := NewSessionManager(&fakeSessionStore{session: Session{
-		ID: "session-1", UserID: "user-1", PlatformRole: "user",
-	}})
-	if err != nil {
-		t.Fatalf("create session manager: %v", err)
-	}
-	authService, err := NewAuthService(&fakeAuthenticatorStore{}, sessions, nil, make([]byte, 32))
-	if err != nil {
-		t.Fatalf("create auth service: %v", err)
-	}
-	handler, err := NewHTTPHandler(authService, sessions, "https://sweetlife.example")
-	if err != nil {
-		t.Fatalf("create auth handler: %v", err)
-	}
-
-	request := httptest.NewRequest(http.MethodGet, "/api/v1/auth/system/security-settings", nil)
-	request.AddCookie(&http.Cookie{Name: accessCookieName, Value: accessToken})
-	response := httptest.NewRecorder()
-	handler.Routes().ServeHTTP(response, request)
-	if response.Code != http.StatusForbidden {
-		t.Fatalf("non-admin security settings status = %d, want %d", response.Code, http.StatusForbidden)
+	if response.Code != http.StatusCreated || !strings.Contains(response.Body.String(), `"enabled":true`) ||
+		!strings.Contains(response.Body.String(), `"recoveryCodes"`) {
+		t.Fatalf("confirm MFA enrollment response = %d / %s", response.Code, response.Body.String())
 	}
 }
 

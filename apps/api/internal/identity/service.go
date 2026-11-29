@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"math/big"
 	"net"
-	"net/url"
 	"strings"
 	"time"
 
@@ -28,8 +27,6 @@ type AuthenticatorStore interface {
 	FindUserByLogin(context.Context, string) (User, error)
 	FindUserByID(context.Context, string) (User, error)
 	AllowLoginAttempt(context.Context, [][]byte, time.Duration, int, time.Duration) (bool, error)
-	MFARequired(context.Context) (bool, error)
-	SetMFARequired(context.Context, bool) error
 	CreateChallenge(context.Context, string, ChallengePurpose, []byte, time.Time) error
 	FindChallenge(context.Context, []byte) (Challenge, error)
 	GetMFAEmailOptions(context.Context, []byte) (MFAEmailOptions, error)
@@ -38,7 +35,9 @@ type AuthenticatorStore interface {
 	IncrementChallengeAttempts(context.Context, []byte) error
 	ConsumeChallenge(context.Context, []byte) error
 	SavePendingTOTP(context.Context, string, []byte) error
-	EnableMFA(context.Context, string, []byte, []byte, [][]byte) error
+	GetTOTPSecrets(context.Context, string) ([]byte, []byte, error)
+	EnableAccountMFA(context.Context, string, []byte, [][]byte) error
+	DisableAccountMFA(context.Context, string) error
 	ConsumeRecoveryCode(context.Context, string, []byte) (bool, error)
 }
 
@@ -68,11 +67,6 @@ type LoginResult struct {
 type TOTPEnrollment struct {
 	Secret          string `json:"secret"`
 	ProvisioningURI string `json:"provisioningUri"`
-}
-
-type MFAConfirmation struct {
-	Session       SessionCredentials `json:"session"`
-	RecoveryCodes []string           `json:"recoveryCodes"`
 }
 
 func NewAuthService(store AuthenticatorStore, sessions *SessionManager, mfaKey, rateLimitKey []byte) (*AuthService, error) {
@@ -132,25 +126,15 @@ func (service *AuthService) Login(
 		return LoginResult{}, ErrInvalidCredentials
 	}
 
-	mfaRequired, err := service.store.MFARequired(ctx)
-	if err != nil {
-		return LoginResult{}, err
-	}
-	if mfaRequired {
+	if user.MFAEnabled {
 		if len(service.mfaKey) != 32 {
 			return LoginResult{}, ErrMFAUnavailable
 		}
-		purpose := ChallengeMFAlogin
-		nextStep := "verify_mfa"
-		if !user.MFAEnabled {
-			purpose = ChallengeMFAEnrollment
-			nextStep = "enroll_mfa"
-		}
-		challenge, err := service.createChallenge(ctx, user.ID, purpose)
+		challenge, err := service.createChallenge(ctx, user.ID, ChallengeMFAlogin)
 		if err != nil {
 			return LoginResult{}, err
 		}
-		return LoginResult{Challenge: challenge, NextStep: nextStep}, nil
+		return LoginResult{Challenge: challenge, NextStep: "verify_mfa"}, nil
 	}
 
 	session, err := service.sessions.Create(ctx, user.ID, deviceName, userAgent, false)
@@ -239,25 +223,15 @@ func (service *AuthService) LoginWithGoogle(
 		}
 	}
 
-	mfaRequired, err := service.store.MFARequired(ctx)
-	if err != nil {
-		return LoginResult{}, err
-	}
-	if mfaRequired {
+	if user.MFAEnabled {
 		if len(service.mfaKey) != 32 {
 			return LoginResult{}, ErrMFAUnavailable
 		}
-		purpose := ChallengeMFAlogin
-		nextStep := "verify_mfa"
-		if !user.MFAEnabled {
-			purpose = ChallengeMFAEnrollment
-			nextStep = "enroll_mfa"
-		}
-		challenge, err := service.createChallenge(ctx, user.ID, purpose)
+		challenge, err := service.createChallenge(ctx, user.ID, ChallengeMFAlogin)
 		if err != nil {
 			return LoginResult{}, err
 		}
-		return LoginResult{Challenge: challenge, NextStep: nextStep}, nil
+		return LoginResult{Challenge: challenge, NextStep: "verify_mfa"}, nil
 	}
 	session, err := service.sessions.Create(ctx, user.ID, deviceName, userAgent, false)
 	if err != nil {
@@ -323,100 +297,6 @@ func (service *AuthService) rateLimitBucket(kind, value string) []byte {
 	return mac.Sum(nil)
 }
 
-func (service *AuthService) StartMFAEnrollment(ctx context.Context, challengeToken string) (TOTPEnrollment, error) {
-	challengeHash, err := auth.HashOpaqueToken(challengeToken)
-	if err != nil {
-		return TOTPEnrollment{}, ErrUnauthenticated
-	}
-	challenge, err := service.store.FindChallenge(ctx, challengeHash[:])
-	if err != nil {
-		return TOTPEnrollment{}, err
-	}
-	if challenge.Purpose != ChallengeMFAEnrollment {
-		return TOTPEnrollment{}, ErrForbidden
-	}
-	if len(service.mfaKey) != 32 {
-		return TOTPEnrollment{}, ErrMFAUnavailable
-	}
-
-	user, err := service.store.FindUserByID(ctx, challenge.UserID)
-	if err != nil {
-		return TOTPEnrollment{}, err
-	}
-	secret, err := auth.NewTOTPSecret()
-	if err != nil {
-		return TOTPEnrollment{}, err
-	}
-	encrypted, err := auth.EncryptTOTPSecret(service.mfaKey, secret)
-	if err != nil {
-		return TOTPEnrollment{}, err
-	}
-	if err := service.store.SavePendingTOTP(ctx, challenge.UserID, encrypted); err != nil {
-		return TOTPEnrollment{}, err
-	}
-
-	label := "Sweet Life"
-	if user.Email != "" {
-		label += ":" + user.Email
-	}
-	provisioning := url.URL{
-		Scheme: "otpauth",
-		Host:   "totp",
-		Path:   label,
-	}
-	query := url.Values{
-		"secret":    {secret},
-		"issuer":    {"Sweet Life"},
-		"algorithm": {"SHA1"},
-		"digits":    {"6"},
-		"period":    {"30"},
-	}
-	provisioning.RawQuery = query.Encode()
-	return TOTPEnrollment{Secret: secret, ProvisioningURI: provisioning.String()}, nil
-}
-
-func (service *AuthService) ConfirmMFAEnrollment(
-	ctx context.Context,
-	challengeToken, code, deviceName, userAgent string,
-) (MFAConfirmation, error) {
-	challengeHash, err := auth.HashOpaqueToken(challengeToken)
-	if err != nil {
-		return MFAConfirmation{}, ErrUnauthenticated
-	}
-	challenge, err := service.store.FindChallenge(ctx, challengeHash[:])
-	if err != nil {
-		return MFAConfirmation{}, err
-	}
-	if challenge.Purpose != ChallengeMFAEnrollment || len(challenge.PendingTOTPSecretEnc) == 0 {
-		return MFAConfirmation{}, ErrForbidden
-	}
-	secret, err := auth.DecryptTOTPSecret(service.mfaKey, challenge.PendingTOTPSecretEnc)
-	if err != nil {
-		return MFAConfirmation{}, err
-	}
-	if !auth.VerifyTOTP(secret, code, service.now()) {
-		if err := service.store.IncrementChallengeAttempts(ctx, challengeHash[:]); err != nil {
-			return MFAConfirmation{}, err
-		}
-		return MFAConfirmation{}, ErrInvalidMFA
-	}
-
-	recoveryCodes, recoveryHashes, err := newRecoveryCodes()
-	if err != nil {
-		return MFAConfirmation{}, err
-	}
-	if err := service.store.EnableMFA(
-		ctx, challenge.UserID, challengeHash[:], challenge.PendingTOTPSecretEnc, recoveryHashes,
-	); err != nil {
-		return MFAConfirmation{}, err
-	}
-	session, err := service.sessions.Create(ctx, challenge.UserID, deviceName, userAgent, true)
-	if err != nil {
-		return MFAConfirmation{}, err
-	}
-	return MFAConfirmation{Session: session, RecoveryCodes: recoveryCodes}, nil
-}
-
 func (service *AuthService) VerifyMFA(
 	ctx context.Context,
 	challengeToken, code, deviceName, userAgent string,
@@ -473,7 +353,7 @@ func (service *AuthService) VerifyMFAEmailCode(
 	if challenge.Purpose != ChallengeMFAlogin || len(challenge.TOTPSecretEnc) == 0 {
 		return SessionCredentials{}, ErrForbidden
 	}
-	if !isEmailMFAOTP(code) {
+	if !isSixDigitOTP(code) {
 		if err := service.store.IncrementChallengeAttempts(ctx, challengeHash[:]); err != nil {
 			return SessionCredentials{}, err
 		}
@@ -572,7 +452,7 @@ func newSixDigitCode() (string, error) {
 	return fmt.Sprintf("%06d", value.Int64()), nil
 }
 
-func isEmailMFAOTP(code string) bool {
+func isSixDigitOTP(code string) bool {
 	if len(code) != 6 {
 		return false
 	}

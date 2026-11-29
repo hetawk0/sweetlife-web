@@ -131,23 +131,6 @@ func TestPostgresSessionRotationAndRateLimiting(t *testing.T) {
 	if err != nil || user.ID != userID {
 		t.Fatalf("find test user: user=%#v err=%v", user, err)
 	}
-	required, err := repository.MFARequired(ctx)
-	if err != nil || required {
-		t.Fatalf("default MFA requirement = %t, err=%v", required, err)
-	}
-	if err := repository.SetMFARequired(ctx, true); err != nil {
-		t.Fatalf("enable system MFA policy: %v", err)
-	}
-	defer func() {
-		if err := repository.SetMFARequired(ctx, false); err != nil {
-			t.Errorf("restore default system MFA policy: %v", err)
-		}
-	}()
-	required, err = repository.MFARequired(ctx)
-	if err != nil || !required {
-		t.Fatalf("enabled MFA requirement = %t, err=%v", required, err)
-	}
-
 	manager, err := NewSessionManager(repository)
 	if err != nil {
 		t.Fatalf("create session manager: %v", err)
@@ -521,7 +504,7 @@ func TestPostgresSessionRotationAndRateLimiting(t *testing.T) {
 	`, challengeTokenHash[:]).Scan(&storedCodeHash); err != nil {
 		t.Fatalf("read stored MFA code hash: %v", err)
 	}
-	if !isEmailMFAOTP(emailData.Code) || len(storedCodeHash) != 32 ||
+	if !isSixDigitOTP(emailData.Code) || len(storedCodeHash) != 32 ||
 		bytes.Contains(payloadEnc, []byte(emailData.Code)) || bytes.Equal(storedCodeHash, []byte(emailData.Code)) {
 		t.Fatal("MFA code was not safely stored in the encrypted outbox")
 	}
@@ -532,6 +515,83 @@ func TestPostgresSessionRotationAndRateLimiting(t *testing.T) {
 		t.Fatalf("verify MFA email code: session=%#v err=%v", credentials.Session, err)
 	}
 	assertAuthChallengeConsumed(t, ctx, pool, challengeTokenHash[:])
+}
+
+func TestPostgresAccountMFAEnrollmentLifecycle(t *testing.T) {
+	ctx, pool := openIntegrationTestDatabase(t)
+	repository, err := NewRepository(pool)
+	if err != nil {
+		t.Fatalf("create identity repository: %v", err)
+	}
+	userID := uuid.NewString()
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO users (id, full_name, email, password_hash)
+		VALUES ($1, 'MFA Test User', $2, 'unused-test-hash')
+	`, userID, userID+"@example.test"); err != nil {
+		t.Fatalf("create MFA test account: %v", err)
+	}
+	t.Cleanup(func() {
+		if _, err := pool.Exec(ctx, `DELETE FROM users WHERE id = $1`, userID); err != nil {
+			t.Errorf("delete MFA test account: %v", err)
+		}
+	})
+
+	mfaKey := []byte("01234567890123456789012345678901")
+	secret, err := auth.NewTOTPSecret()
+	if err != nil {
+		t.Fatalf("create TOTP secret: %v", err)
+	}
+	encryptedSecret, err := auth.EncryptTOTPSecret(mfaKey, secret)
+	if err != nil {
+		t.Fatalf("encrypt TOTP secret: %v", err)
+	}
+	if err := repository.SavePendingTOTP(ctx, userID, encryptedSecret); err != nil {
+		t.Fatalf("save pending TOTP secret: %v", err)
+	}
+	activeSecret, pendingSecret, err := repository.GetTOTPSecrets(ctx, userID)
+	if err != nil || len(activeSecret) != 0 || !bytes.Equal(pendingSecret, encryptedSecret) {
+		t.Fatalf("read pending TOTP secret: active=%x pending=%x err=%v", activeSecret, pendingSecret, err)
+	}
+
+	recoveryCodes, recoveryHashes, err := newRecoveryCodes()
+	if err != nil {
+		t.Fatalf("create recovery codes: %v", err)
+	}
+	if err := repository.EnableAccountMFA(ctx, userID, encryptedSecret, recoveryHashes); err != nil {
+		t.Fatalf("enable account MFA: %v", err)
+	}
+	user, err := repository.FindUserByID(ctx, userID)
+	if err != nil || !user.MFAEnabled {
+		t.Fatalf("read enabled MFA status: user=%#v err=%v", user, err)
+	}
+	activeSecret, pendingSecret, err = repository.GetTOTPSecrets(ctx, userID)
+	if err != nil || !bytes.Equal(activeSecret, encryptedSecret) || len(pendingSecret) != 0 {
+		t.Fatalf("read active TOTP secret: active=%x pending=%x err=%v", activeSecret, pendingSecret, err)
+	}
+	recoveryHash := hashRecoveryCode(recoveryCodes[0])
+	used, err := repository.ConsumeRecoveryCode(ctx, userID, recoveryHash)
+	if err != nil || !used {
+		t.Fatalf("consume recovery code: used=%t err=%v", used, err)
+	}
+	used, err = repository.ConsumeRecoveryCode(ctx, userID, recoveryHash)
+	if err != nil || used {
+		t.Fatalf("reused recovery code: used=%t err=%v", used, err)
+	}
+	if err := repository.DisableAccountMFA(ctx, userID); err != nil {
+		t.Fatalf("disable account MFA: %v", err)
+	}
+	user, err = repository.FindUserByID(ctx, userID)
+	if err != nil || user.MFAEnabled {
+		t.Fatalf("read disabled MFA status: user=%#v err=%v", user, err)
+	}
+	activeSecret, pendingSecret, err = repository.GetTOTPSecrets(ctx, userID)
+	if err != nil || len(activeSecret) != 0 || len(pendingSecret) != 0 {
+		t.Fatalf("read cleared TOTP secrets: active=%x pending=%x err=%v", activeSecret, pendingSecret, err)
+	}
+	used, err = repository.ConsumeRecoveryCode(ctx, userID, hashRecoveryCode(recoveryCodes[1]))
+	if err != nil || used {
+		t.Fatalf("recovery code remained usable after MFA disable: used=%t err=%v", used, err)
+	}
 }
 
 func TestPostgresEmailVerificationWithLinkAndCode(t *testing.T) {
@@ -639,7 +699,7 @@ func TestPostgresEmailVerificationWithLinkAndCode(t *testing.T) {
 	if err := json.Unmarshal(codePlaintext, &codeData); err != nil {
 		t.Fatalf("decode code verification email: %v", err)
 	}
-	if !isEmailMFAOTP(codeData.Code) || bytes.Contains(codePayload, []byte(codeData.Code)) {
+	if !isSixDigitOTP(codeData.Code) || bytes.Contains(codePayload, []byte(codeData.Code)) {
 		t.Fatal("email verification code was not encrypted in the outbox")
 	}
 	wrongCode := "000000"

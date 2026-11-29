@@ -738,31 +738,6 @@ func (repo *Repository) AllowLoginAttempt(
 	return true, nil
 }
 
-func (repo *Repository) MFARequired(ctx context.Context) (bool, error) {
-	var required bool
-	err := repo.pool.QueryRow(ctx, `
-		SELECT mfa_required
-		FROM system_security_settings
-		WHERE id = true
-	`).Scan(&required)
-	if err != nil {
-		return false, fmt.Errorf("read system MFA policy: %w", err)
-	}
-	return required, nil
-}
-
-func (repo *Repository) SetMFARequired(ctx context.Context, required bool) error {
-	_, err := repo.pool.Exec(ctx, `
-		UPDATE system_security_settings
-		SET mfa_required = $1, updated_at = now()
-		WHERE id = true
-	`, required)
-	if err != nil {
-		return fmt.Errorf("update system MFA policy: %w", err)
-	}
-	return nil
-}
-
 func (repo *Repository) CreateChallenge(
 	ctx context.Context,
 	userID string,
@@ -782,8 +757,7 @@ func (repo *Repository) CreateChallenge(
 func (repo *Repository) FindChallenge(ctx context.Context, tokenHash []byte) (Challenge, error) {
 	var challenge Challenge
 	err := repo.pool.QueryRow(ctx, `
-		SELECT c.user_id::text, c.purpose,
-		       COALESCE(u.totp_secret_enc, ''), COALESCE(u.totp_pending_secret_enc, '')
+		SELECT c.user_id::text, c.purpose, COALESCE(u.totp_secret_enc, '')
 		FROM auth_challenges c
 		JOIN users u ON u.id = c.user_id
 		WHERE c.token_hash = $1 AND c.consumed_at IS NULL
@@ -792,7 +766,6 @@ func (repo *Repository) FindChallenge(ctx context.Context, tokenHash []byte) (Ch
 		&challenge.UserID,
 		&challenge.Purpose,
 		&challenge.TOTPSecretEnc,
-		&challenge.PendingTOTPSecretEnc,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Challenge{}, ErrUnauthenticated
@@ -835,7 +808,10 @@ func (repo *Repository) ConsumeChallenge(ctx context.Context, tokenHash []byte) 
 
 func (repo *Repository) SavePendingTOTP(ctx context.Context, userID string, encryptedSecret []byte) error {
 	tag, err := repo.pool.Exec(ctx, `
-		UPDATE users SET totp_pending_secret_enc = $2, updated_at = now()
+		UPDATE users
+		SET totp_pending_secret_enc = $2,
+		    totp_pending_expires_at = now() + interval '10 minutes',
+		    updated_at = now()
 		WHERE id = $1 AND is_active AND totp_enabled_at IS NULL
 	`, userID, encryptedSecret)
 	if err != nil {
@@ -847,48 +823,57 @@ func (repo *Repository) SavePendingTOTP(ctx context.Context, userID string, encr
 	return nil
 }
 
-func (repo *Repository) EnableMFA(
+func (repo *Repository) GetTOTPSecrets(ctx context.Context, userID string) ([]byte, []byte, error) {
+	var activeSecret, pendingSecret []byte
+	err := repo.pool.QueryRow(ctx, `
+		SELECT COALESCE(totp_secret_enc, ''),
+		       CASE WHEN totp_pending_expires_at > now()
+		            THEN COALESCE(totp_pending_secret_enc, '')
+		            ELSE '' END
+		FROM users
+		WHERE id = $1 AND is_active
+	`, userID).Scan(&activeSecret, &pendingSecret)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, nil, fmt.Errorf("read account MFA secrets: %w", err)
+	}
+	return activeSecret, pendingSecret, nil
+}
+
+func (repo *Repository) EnableAccountMFA(
 	ctx context.Context,
 	userID string,
-	challengeHash []byte,
 	encryptedSecret []byte,
 	recoveryHashes [][]byte,
 ) error {
+	for _, hash := range recoveryHashes {
+		if len(hash) != 32 {
+			return errors.New("MFA recovery code hash must be 32 bytes")
+		}
+	}
 	tx, err := repo.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("begin MFA activation: %w", err)
 	}
 	defer rollback(ctx, tx)
 
-	challengeTag, err := tx.Exec(ctx, `
-		UPDATE auth_challenges SET consumed_at = now()
-		WHERE token_hash = $1 AND user_id = $2 AND purpose = 'mfa_enrollment'
-		  AND consumed_at IS NULL AND expires_at > now() AND attempts < 10
-	`, challengeHash, userID)
-	if err != nil {
-		return fmt.Errorf("consume MFA enrollment challenge: %w", err)
-	}
-	if challengeTag.RowsAffected() == 0 {
-		return ErrUnauthenticated
-	}
-
 	tag, err := tx.Exec(ctx, `
 		UPDATE users
 		SET totp_secret_enc = $2, totp_pending_secret_enc = NULL,
-		    totp_enabled_at = now(), updated_at = now()
+		    totp_pending_expires_at = NULL, totp_enabled_at = now(), updated_at = now()
 		WHERE id = $1 AND is_active AND totp_enabled_at IS NULL
+		  AND totp_pending_secret_enc = $2 AND totp_pending_expires_at > now()
 	`, userID, encryptedSecret)
 	if err != nil {
 		return fmt.Errorf("activate MFA: %w", err)
 	}
 	if tag.RowsAffected() == 0 {
-		return ErrForbidden
+		return ErrMFAEnrollmentConflict
 	}
 
 	for _, hash := range recoveryHashes {
-		if len(hash) != 32 {
-			return errors.New("MFA recovery code hash must be 32 bytes")
-		}
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO mfa_recovery_codes (user_id, code_hash) VALUES ($1, $2)
 		`, userID, hash); err != nil {
@@ -897,6 +882,34 @@ func (repo *Repository) EnableMFA(
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("commit MFA activation: %w", err)
+	}
+	return nil
+}
+
+func (repo *Repository) DisableAccountMFA(ctx context.Context, userID string) error {
+	tx, err := repo.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin MFA removal: %w", err)
+	}
+	defer rollback(ctx, tx)
+
+	tag, err := tx.Exec(ctx, `
+		UPDATE users
+		SET totp_secret_enc = NULL, totp_pending_secret_enc = NULL,
+		    totp_pending_expires_at = NULL, totp_enabled_at = NULL, updated_at = now()
+		WHERE id = $1 AND is_active AND totp_enabled_at IS NOT NULL
+	`, userID)
+	if err != nil {
+		return fmt.Errorf("disable account MFA: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrMFAEnrollmentConflict
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM mfa_recovery_codes WHERE user_id = $1`, userID); err != nil {
+		return fmt.Errorf("delete account MFA recovery codes: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit MFA removal: %w", err)
 	}
 	return nil
 }

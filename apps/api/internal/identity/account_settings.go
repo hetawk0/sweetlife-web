@@ -165,7 +165,7 @@ func (service *AccountService) VerifyEmailCode(
 	if len(service.authService.mfaKey) != 32 {
 		return ErrMFAUnavailable
 	}
-	if userID == "" || !isEmailMFAOTP(code) {
+	if userID == "" || !isSixDigitOTP(code) {
 		return ErrEmailVerificationInvalid
 	}
 	user, err := service.authService.store.FindUserByID(ctx, userID)

@@ -830,14 +830,14 @@ paths:
                 properties:
                   session: { $ref: "#/components/schemas/Session" }
         "202":
-          description: An MFA challenge is required only when the system's MFA policy is enabled.
+          description: An MFA challenge is required only when this account has enabled MFA.
           content:
             application/json:
               schema:
                 type: object
                 required: [nextStep]
                 properties:
-                  nextStep: { type: string, enum: [enroll_mfa, verify_mfa] }
+                  nextStep: { type: string, enum: [verify_mfa] }
         "401": { $ref: "#/components/responses/Problem" }
         "429": { $ref: "#/components/responses/Problem" }
   /api/v1/auth/tokens:
@@ -1156,13 +1156,24 @@ paths:
   /api/v1/auth/mfa/enrollments:
     post:
       operationId: startMfaEnrollment
-      summary: Start TOTP enrollment for the current challenge
+      summary: Start TOTP enrollment for the authenticated account
       tags: [Identity]
       parameters:
         - $ref: "#/components/parameters/Origin"
+        - $ref: "#/components/parameters/CSRF"
+      security: [{ accessCookie: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                currentPassword: { type: string, maxLength: 1024, writeOnly: true }
+            description: Password-based accounts must provide their current password. Passwordless Google accounts must have signed in within the last five minutes.
       responses:
         "200":
-          description: TOTP secret and provisioning URI; do not persist or log this response.
+          description: TOTP secret and provisioning URI; returned only after reauthentication and never logged.
           content:
             application/json:
               schema:
@@ -1172,13 +1183,19 @@ paths:
                   secret: { type: string }
                   provisioningUri: { type: string, format: uri }
         "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
   /api/v1/auth/mfa/enrollments/confirm:
     post:
       operationId: confirmMfaEnrollment
-      summary: Confirm TOTP enrollment and receive one-time recovery codes
+      summary: Confirm authenticator possession and enable MFA for the authenticated account
       tags: [Identity]
       parameters:
         - $ref: "#/components/parameters/Origin"
+        - $ref: "#/components/parameters/CSRF"
+      security: [{ accessCookie: [] }]
       requestBody:
         required: true
         content:
@@ -1187,43 +1204,45 @@ paths:
               type: object
               required: [code]
               properties:
-                code: { type: string, minLength: 6, maxLength: 32 }
-                deviceName: { type: string, maxLength: 120 }
+                code: { type: string, pattern: "^[0-9]{6}$" }
       responses:
         "201":
-          description: MFA enabled; session cookies set and recovery codes returned once.
+          description: MFA enabled; recovery codes are returned once.
           content:
             application/json:
               schema:
                 type: object
-                required: [session, recoveryCodes]
+                required: [enabled, recoveryCodes]
                 properties:
-                  session: { $ref: "#/components/schemas/Session" }
+                  enabled: { type: boolean, const: true }
                   recoveryCodes:
                     type: array
                     items: { type: string }
         "401": { $ref: "#/components/responses/Problem" }
-  /api/v1/auth/system/security-settings:
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+  /api/v1/auth/mfa:
     get:
-      operationId: getSystemSecuritySettings
-      summary: Read Super Admin security policy
+      operationId: getMfaSettings
+      summary: Read the authenticated account's MFA status
       tags: [Identity]
       security: [{ accessCookie: [] }]
       responses:
         "200":
-          description: Current system-wide MFA requirement.
+          description: Whether MFA is enabled for the authenticated account.
           content:
             application/json:
               schema:
                 type: object
-                required: [mfaRequired]
+                required: [enabled]
                 properties:
-                  mfaRequired: { type: boolean }
+                  enabled: { type: boolean }
         "401": { $ref: "#/components/responses/Problem" }
-        "403": { $ref: "#/components/responses/Problem" }
-    patch:
-      operationId: updateSystemSecuritySettings
-      summary: Update Super Admin security policy
+    delete:
+      operationId: disableMfa
+      summary: Disable MFA for the authenticated account
       tags: [Identity]
       security: [{ accessCookie: [] }]
       parameters:
@@ -1235,22 +1254,18 @@ paths:
           application/json:
             schema:
               type: object
-              required: [mfaRequired]
+              required: [code]
               properties:
-                mfaRequired: { type: boolean }
+                currentPassword: { type: string, maxLength: 1024, writeOnly: true }
+                code: { type: string, minLength: 6, maxLength: 32, writeOnly: true }
+            description: Password-based accounts must provide their current password. Passwordless Google accounts must have signed in within the last five minutes. The code may be a current authenticator code or an unused recovery code.
       responses:
-        "200":
-          description: Updated system-wide MFA requirement.
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [mfaRequired]
-                properties:
-                  mfaRequired: { type: boolean }
-        "400": { $ref: "#/components/responses/Problem" }
+        "204": { description: MFA disabled and recovery codes revoked. }
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
   /api/v1/auth/system/companies:
     get:
       operationId: listSystemCompaniesForAdministration
@@ -1838,14 +1853,14 @@ paths:
           application/json:
             schema:
               type: object
-              required: [fullName, email, role, password, passwordChangeRequired]
+              required: [fullName, email, role, password]
               additionalProperties: false
               properties:
                 fullName: { type: string, minLength: 1, maxLength: 160 }
                 email: { type: string, format: email, maxLength: 320 }
                 role: { type: string, enum: [owner, manager, accountant, warehouse, agent, viewer] }
                 password: { type: string, minLength: 8, maxLength: 128, writeOnly: true }
-                passwordChangeRequired: { type: boolean, default: true }
+                passwordChangeRequired: { type: boolean, default: false }
       responses:
         "201":
           description: The account and company membership were created and audited.
