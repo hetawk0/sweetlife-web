@@ -60,9 +60,11 @@
 	let companyName = $state('');
 	let currency = $state('USD');
 	let accounts = $state<Account[]>([]);
+	let nextAccountCursor = $state<string | null>(null);
 	let journalEntries = $state<JournalEntry[]>([]);
 	let nextJournalCursor = $state<string | null>(null);
 	let loading = $state(true);
+	let loadingMoreAccounts = $state(false);
 	let loadingMore = $state(false);
 	let posting = $state(false);
 	let error = $state('');
@@ -107,7 +109,7 @@
 			companyName = membership.name;
 
 			const [accountResponse, journalResponse] = await Promise.all([
-				companyFetch(`/companies/${companyId}/accounts?limit=100`),
+				companyFetch(`/companies/${companyId}/accounts?limit=50`),
 				companyFetch(`/companies/${companyId}/journal-entries?limit=20`)
 			]);
 			if (!accountResponse.ok) {
@@ -125,6 +127,7 @@
 				return;
 			}
 			accounts = accountResult.items;
+			nextAccountCursor = accountResult.page.nextCursor;
 			currency = accountResult.baseCurrency;
 			journalEntries = journalResult.items;
 			nextJournalCursor = journalResult.page.nextCursor;
@@ -139,6 +142,32 @@
 			error = 'Could not load accounting data. Check your connection and try again.';
 		} finally {
 			loading = false;
+		}
+	}
+
+	async function loadMoreAccounts() {
+		if (!nextAccountCursor || loadingMoreAccounts) return;
+		loadingMoreAccounts = true;
+		error = '';
+		try {
+			const response = await companyFetch(
+				`/companies/${companyId}/accounts?limit=50&cursor=${encodeURIComponent(nextAccountCursor)}`
+			);
+			if (!response.ok) {
+				error = await problemDetail(response);
+				return;
+			}
+			const result: unknown = await response.json();
+			if (!isAccountPage(result)) {
+				error = 'The next account page could not be read. Try again.';
+				return;
+			}
+			accounts = [...accounts, ...result.items];
+			nextAccountCursor = result.page.nextCursor;
+		} catch {
+			error = 'Could not load more accounts. Check your connection and try again.';
+		} finally {
+			loadingMoreAccounts = false;
 		}
 	}
 
@@ -473,6 +502,15 @@
 							</tbody>
 						</table>
 					</div>
+					{#if nextAccountCursor}
+						<button
+							disabled={loadingMoreAccounts}
+							onclick={() => void loadMoreAccounts()}
+							class="mt-4 min-h-10 w-full rounded-lg border border-border px-4 text-sm font-semibold text-primary hover:bg-surface-tint disabled:opacity-50"
+						>
+							{loadingMoreAccounts ? 'Loading…' : 'Load more accounts'}
+						</button>
+					{/if}
 				</section>
 
 				<section class="grid gap-6 xl:grid-cols-[minmax(0,1.15fr)_minmax(20rem,0.85fr)]">

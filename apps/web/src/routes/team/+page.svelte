@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import logoUrl from '../../../../../packages/ui-tokens/assets/logo/SweetLife.webp';
+	import WorkspaceSidebar from '../../lib/components/WorkspaceSidebar.svelte';
 	import InvitationSection from '../../lib/components/team/InvitationSection.svelte';
 	import MemberSection from '../../lib/components/team/MemberSection.svelte';
 	import { companyFetch, currentSessionResponse, problemDetail } from '../../lib/auth-api';
@@ -325,101 +325,101 @@
 		</section>
 	</main>
 {:else if session}
-	<main class="min-h-screen bg-bg font-sans text-text">
-		<header class="border-b border-border bg-surface">
-			<div class="mx-auto flex min-h-16 max-w-7xl items-center justify-between gap-4 px-5 py-3">
-				<a href="/dashboard" class="flex items-center gap-3">
-					<img src={logoUrl} alt="Sweet Life Group of Company" class="h-10 w-24 object-contain" />
-					<span class="hidden text-sm font-bold sm:inline">Team administration</span>
-				</a>
-				<div class="flex items-center gap-4 text-sm">
+	<div class="min-h-screen bg-bg font-sans text-text md:grid md:grid-cols-[17rem_minmax(0,1fr)]">
+		<WorkspaceSidebar {session} active="team" />
+		<main class="min-w-0">
+			<header class="flex h-16 items-center justify-between border-b border-border bg-surface px-10 max-md:h-14 max-md:px-4">
+				<div class="flex items-center gap-3 text-xs text-text-muted">
 					<a href="/dashboard" class="font-semibold text-primary hover:underline">Workspace</a>
-					<a href="/settings" class="text-text-muted hover:text-text">Account settings</a>
+					<span aria-hidden="true">/</span>
+					<strong class="font-semibold text-text">Team administration</strong>
 				</div>
-			</div>
-		</header>
-
-		<div class="mx-auto max-w-7xl px-5 py-8 max-sm:px-4">
-			<section class="mb-7 flex flex-wrap items-end justify-between gap-4">
-				<div>
-					<p class="mb-1 text-xs font-bold tracking-widest text-sl-leaf-deep">COMPANY ACCESS</p>
-					<h1 class="mb-1 text-3xl font-bold tracking-tight max-sm:text-2xl">Manage your team</h1>
-					<p class="mb-0 max-w-2xl text-sm text-text-muted">
-						Invite staff, set company roles, and control access to this workspace.
-					</p>
-				</div>
-				{#if ownerMemberships.length > 1}
-					<label class="grid gap-1 text-xs font-semibold text-text-muted">
-						Company
-						<select
-							class="min-h-10 min-w-56 rounded-lg border border-border-input bg-surface px-3 text-sm text-text"
-							value={selectedCompanyID}
-							disabled={membersLoading || invitationsLoading}
-							onchange={(event) => void selectCompany(event.currentTarget.value)}
-						>
-							{#each ownerMemberships as company}
-								<option value={company.companyId}>{company.name}</option>
-							{/each}
-						</select>
-					</label>
-				{:else if selectedCompany}
-					<span class="rounded-full border border-border bg-surface px-3 py-2 text-sm font-semibold">
-						{selectedCompany.name} · Owner
-					</span>
-				{/if}
-			</section>
-
-			{#if ownerMemberships.length === 0}
-				<section class="rounded-xl border border-warning/40 bg-warning-bg p-5">
-					<h2 class="mb-1 text-base font-bold">Owner access is required</h2>
-					<p class="mb-0 text-sm text-warning">
-						Only an active company owner can manage members and invitations. Contact a company owner
-						if you need access.
-					</p>
+				<a href="/dashboard" class="text-sm font-semibold text-primary underline underline-offset-4">
+					Back to overview
+				</a>
+			</header>
+			<div class="mx-auto max-w-7xl px-5 py-8 max-sm:px-4">
+				<section class="mb-7 flex flex-wrap items-end justify-between gap-4">
+					<div>
+						<p class="mb-1 text-xs font-bold tracking-widest text-sl-leaf-deep">COMPANY ACCESS</p>
+						<h1 class="mb-1 text-3xl font-bold tracking-tight max-sm:text-2xl">Manage your team</h1>
+						<p class="mb-0 max-w-2xl text-sm text-text-muted">
+							Invite staff, set company roles, and control access to this workspace.
+						</p>
+					</div>
+					{#if ownerMemberships.length > 1}
+						<label class="grid gap-1 text-xs font-semibold text-text-muted">
+							Company
+							<select
+								class="min-h-10 min-w-56 rounded-lg border border-border-input bg-surface px-3 text-sm text-text"
+								value={selectedCompanyID}
+								disabled={membersLoading || invitationsLoading}
+								onchange={(event) => void selectCompany(event.currentTarget.value)}
+							>
+								{#each ownerMemberships as company}
+									<option value={company.companyId}>{company.name}</option>
+								{/each}
+							</select>
+						</label>
+					{:else if selectedCompany}
+						<span class="rounded-full border border-border bg-surface px-3 py-2 text-sm font-semibold">
+							{selectedCompany.name} · Owner
+						</span>
+					{/if}
 				</section>
-			{:else}
-				<div class="grid gap-6">
-					<MemberSection
-						{members}
-						{memberCursor}
-						{memberStatus}
-						{memberRole}
-						{memberSearch}
-						{membersLoading}
-						{membersError}
-						{memberNotice}
-						{draftRoles}
-						{draftStatuses}
-						{savingMemberID}
-						{roles}
-						onStatusChange={(value) => (memberStatus = value)}
-						onRoleFilterChange={(value) => (memberRole = value)}
-						onSearchChange={(value) => (memberSearch = value)}
-						onApplyFilters={() => void loadMembers(true)}
-						onRoleChange={(userID, value) => (draftRoles[userID] = value)}
-						onMemberStatusChange={(userID, value) => (draftStatuses[userID] = value)}
-						onSaveMember={(member) => void saveMember(member)}
-						onLoadMore={() => void loadMembers(false)}
-					/>
-					<InvitationSection
-						{invitations}
-						{invitationCursor}
-						{invitationsLoading}
-						{invitationsError}
-						{inviteEmail}
-						{inviteRole}
-						{inviting}
-						{inviteNotice}
-						{revokingInvitationID}
-						{roles}
-						onEmailChange={(value) => (inviteEmail = value)}
-						onRoleChange={(value) => (inviteRole = value)}
-						onCreateInvitation={() => void createInvitation()}
-						onRevokeInvitation={(invitation) => void revokeInvitation(invitation)}
-						onLoadMore={() => void loadInvitations(false)}
-					/>
-				</div>
-			{/if}
-		</div>
-	</main>
+
+				{#if ownerMemberships.length === 0}
+					<section class="rounded-xl border border-warning/40 bg-warning-bg p-5">
+						<h2 class="mb-1 text-base font-bold">Owner access is required</h2>
+						<p class="mb-0 text-sm text-warning">
+							Only an active company owner can manage members and invitations. Contact a company owner
+							if you need access.
+						</p>
+					</section>
+				{:else}
+					<div class="grid gap-6">
+						<MemberSection
+							{members}
+							{memberCursor}
+							{memberStatus}
+							{memberRole}
+							{memberSearch}
+							{membersLoading}
+							{membersError}
+							{memberNotice}
+							{draftRoles}
+							{draftStatuses}
+							{savingMemberID}
+							{roles}
+							onStatusChange={(value) => (memberStatus = value)}
+							onRoleFilterChange={(value) => (memberRole = value)}
+							onSearchChange={(value) => (memberSearch = value)}
+							onApplyFilters={() => void loadMembers(true)}
+							onRoleChange={(userID, value) => (draftRoles[userID] = value)}
+							onMemberStatusChange={(userID, value) => (draftStatuses[userID] = value)}
+							onSaveMember={(member) => void saveMember(member)}
+							onLoadMore={() => void loadMembers(false)}
+						/>
+						<InvitationSection
+							{invitations}
+							{invitationCursor}
+							{invitationsLoading}
+							{invitationsError}
+							{inviteEmail}
+							{inviteRole}
+							{inviting}
+							{inviteNotice}
+							{revokingInvitationID}
+							{roles}
+							onEmailChange={(value) => (inviteEmail = value)}
+							onRoleChange={(value) => (inviteRole = value)}
+							onCreateInvitation={() => void createInvitation()}
+							onRevokeInvitation={(invitation) => void revokeInvitation(invitation)}
+							onLoadMore={() => void loadInvitations(false)}
+						/>
+					</div>
+				{/if}
+			</div>
+		</main>
+	</div>
 {/if}

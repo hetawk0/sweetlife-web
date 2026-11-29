@@ -13,7 +13,7 @@
 			platformRole?: string;
 			memberships: Membership[];
 		};
-		active: 'overview' | 'profile' | 'setup' | 'accounting';
+		active: 'overview' | 'profile' | 'setup' | 'accounting' | 'team';
 	}
 
 	let { session, active }: Props = $props();
@@ -36,7 +36,7 @@
 </script>
 
 <aside
-	class="flex flex-col bg-nav-bg px-4 py-5 text-nav-text max-md:px-3 max-md:py-3 md:min-h-screen"
+	class="sticky top-0 z-30 flex flex-col bg-nav-bg px-4 py-5 text-nav-text shadow-sm max-md:px-3 max-md:py-3 md:h-screen md:self-start md:overflow-y-auto"
 	aria-label="Main navigation"
 >
 	<div class="grid h-28 place-items-center rounded-xl bg-white px-3 py-2 max-md:mx-auto max-md:h-[4.4rem] max-md:w-44">
@@ -102,7 +102,11 @@
 			ACCOUNT
 		</p>
 		{#if session.memberships.some((membership) => membership.role === 'owner')}
-			<a href="/team" class={idleLinkClasses}>
+			<a
+				href="/team"
+				class={active === 'team' ? activeLinkClasses : idleLinkClasses}
+				aria-current={active === 'team' ? 'page' : undefined}
+			>
 				<span class="w-6 text-center text-[0.64rem] font-bold" aria-hidden="true">TM</span>
 				<span>Team administration</span>
 			</a>
