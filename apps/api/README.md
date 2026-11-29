@@ -22,7 +22,7 @@ The shared query parser and page response types are in `internal/httpapi/paginat
 - `GET /api/v1/healthz`: process liveness; does not depend on database availability.
 - `GET /api/v1/readyz`: database readiness; returns 503 while PostgreSQL is unconfigured or unavailable.
 
-Authentication and company-management routes, the chart-of-accounts endpoints, and journal endpoints are described in the OpenAPI contract. Water production, stock, sales, collections, expenses, and reporting endpoints remain on the roadmap and must have their contracts and authorization implemented before being exposed.
+Authentication and company-management routes, chart-of-accounts and journal endpoints, plus product, inventory and agent-stock workflows are described in the OpenAPI contract. Sales, collections, returns, expenses and owner-dashboard reporting are not yet implemented. Add and authorize their API contracts before exposing those workflows in either client. The Flutter app currently has not integrated the existing product, inventory or agent-stock endpoints.
 
 ## Transactional email
 
