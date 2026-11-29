@@ -10,6 +10,7 @@
 	let code = $state('');
 	let emailCodeAvailable = $state(false);
 	let emailCodeRequested = $state(false);
+	let mfaOptionsLoaded = $state(false);
 	let useEmailCode = $state(false);
 	let invitationToken = $state('');
 	let error = $state('');
@@ -47,6 +48,7 @@
 				await response.json();
 			emailCodeAvailable = options.emailCodeAvailable;
 			emailCodeRequested = options.emailCodeRequested;
+			mfaOptionsLoaded = true;
 			useEmailCode = options.emailCodeRequested;
 		} catch {
 			error = 'Could not load sign-in security options. Check your connection and try again.';
@@ -67,6 +69,7 @@
 				await response.json();
 			emailCodeAvailable = options.emailCodeAvailable;
 			emailCodeRequested = options.emailCodeRequested;
+			mfaOptionsLoaded = true;
 			useEmailCode = true;
 			successMessage = 'Email code request submitted. Check your verified email and spam folder.';
 		} catch {
@@ -240,6 +243,13 @@
 						{busy ? 'Please wait…' : 'Verify and sign in'}
 					</button>
 				</form>
+				{#if mfaOptionsLoaded && !emailCodeAvailable}
+					<p class="mt-3 rounded-lg border border-border bg-surface-tint px-4 py-3 text-sm leading-5 text-text-muted" role="status">
+						Email backup is unavailable for this sign-in. It requires a verified email on a platform
+						Super Admin account with email delivery configured. Sign in with your authenticator or
+						recovery code, then verify your email in Settings before your next sign-in.
+					</p>
+				{/if}
 				{#if step === 'verify_mfa' && emailCodeAvailable}
 					{#if emailCodeRequested}
 						<button
