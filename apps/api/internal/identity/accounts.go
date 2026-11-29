@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/hetawk0/sweetlife-web/apps/api/internal/auth"
 	"github.com/hetawk0/sweetlife-web/apps/api/internal/email"
 	"github.com/hetawk0/sweetlife-web/apps/api/internal/notifications"
@@ -26,7 +27,7 @@ var (
 
 type AccountStore interface {
 	FindUserByEmail(context.Context, string) (User, error)
-	CreateInvitation(context.Context, string, string, string, string, []byte, time.Time, []byte, string) (Invitation, error)
+	CreateInvitation(context.Context, string, string, string, string, string, []byte, time.Time, []byte, string) (Invitation, error)
 	AcceptInvitation(context.Context, []byte, string, string, string) (AcceptedInvitation, error)
 	CreatePasswordReset(context.Context, string, []byte, time.Time, []byte, string) error
 	CompletePasswordReset(context.Context, []byte, string) (User, error)
@@ -78,6 +79,7 @@ func NewAccountService(
 func (service *AccountService) CreateInvitation(
 	ctx context.Context,
 	inviterID, companyID, emailAddress, role string,
+	replacesInvitationID string,
 ) (Invitation, error) {
 	emailAddress = strings.ToLower(strings.TrimSpace(emailAddress))
 	if !service.emailEnabled || service.payloadCipher == nil {
@@ -85,6 +87,11 @@ func (service *AccountService) CreateInvitation(
 	}
 	if inviterID == "" || companyID == "" || !validEmail(emailAddress) || !validInviteRole(role) {
 		return Invitation{}, ErrInvalidAccount
+	}
+	if replacesInvitationID != "" {
+		if _, err := uuid.Parse(replacesInvitationID); err != nil {
+			return Invitation{}, ErrInvalidAccount
+		}
 	}
 	token, tokenHash, err := auth.NewOpaqueToken()
 	if err != nil {
@@ -113,7 +120,7 @@ func (service *AccountService) CreateInvitation(
 		return Invitation{}, err
 	}
 	return service.store.CreateInvitation(
-		ctx, inviterID, companyID, emailAddress, role, tokenHash[:],
+		ctx, inviterID, companyID, emailAddress, role, replacesInvitationID, tokenHash[:],
 		service.now().Add(7*24*time.Hour), sealedPayload, idempotencyKey,
 	)
 }

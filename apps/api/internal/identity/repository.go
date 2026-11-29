@@ -278,6 +278,7 @@ func (repo *Repository) AcceptGoogleInvitation(
 func (repo *Repository) CreateInvitation(
 	ctx context.Context,
 	inviterID, companyID, email, role string,
+	replacesInvitationID string,
 	tokenHash []byte,
 	expiresAt time.Time,
 	sealedEmailPayload []byte,
@@ -304,6 +305,47 @@ func (repo *Repository) CreateInvitation(
 	}
 	if err != nil {
 		return Invitation{}, fmt.Errorf("authorize invitation creation: %w", err)
+	}
+
+	if replacesInvitationID != "" {
+		var replacedTokenHash []byte
+		err = tx.QueryRow(ctx, `
+			UPDATE user_invitations
+			SET revoked_at = now()
+			WHERE id = $1 AND company_id = $2
+			  AND lower(email) = lower($3) AND role::text = $4
+			  AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at > now()
+			RETURNING token_hash
+		`, replacesInvitationID, companyID, email, role).Scan(&replacedTokenHash)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return Invitation{}, ErrNotFound
+		}
+		if err != nil {
+			return Invitation{}, fmt.Errorf("replace pending company invitation: %w", err)
+		}
+		if _, err := tx.Exec(ctx, `
+			UPDATE email_outbox
+			SET status = 'failed', attempts = 20, locked_at = NULL,
+			    last_error = 'invitation replaced before email delivery'
+			WHERE idempotency_key = 'invitation:' || encode($1, 'hex')
+			  AND status IN ('pending', 'failed')
+		`, replacedTokenHash); err != nil {
+			return Invitation{}, fmt.Errorf("close replaced invitation email: %w", err)
+		}
+		replacementAudit, err := json.Marshal(map[string]string{
+			"email": strings.ToLower(email), "role": role, "status": "revoked",
+		})
+		if err != nil {
+			return Invitation{}, fmt.Errorf("encode invitation replacement audit metadata: %w", err)
+		}
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO audit_log (
+				company_id, actor_user_id, action, entity_type, entity_id, after_values
+			)
+			SELECT $1, $2, 'company.invitation.replaced', 'user_invitation', $3, $4
+		`, companyID, inviterID, replacesInvitationID, replacementAudit); err != nil {
+			return Invitation{}, fmt.Errorf("record invitation replacement: %w", err)
+		}
 	}
 
 	if _, err := tx.Exec(ctx, `

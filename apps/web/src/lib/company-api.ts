@@ -13,6 +13,7 @@ export interface CompanyInvitation {
 	email: string;
 	role: string;
 	inviterName: string;
+	emailDeliveryStatus: 'missing' | 'queued' | 'sending' | 'accepted' | 'retrying' | 'failed';
 	createdAt: string;
 	expiresAt: string;
 }
@@ -53,6 +54,12 @@ export function isCompanyInvitation(value: unknown): value is CompanyInvitation 
 		typeof value.email === 'string' &&
 		typeof value.role === 'string' &&
 		typeof value.inviterName === 'string' &&
+		(value.emailDeliveryStatus === 'missing' ||
+			value.emailDeliveryStatus === 'queued' ||
+			value.emailDeliveryStatus === 'sending' ||
+			value.emailDeliveryStatus === 'accepted' ||
+			value.emailDeliveryStatus === 'retrying' ||
+			value.emailDeliveryStatus === 'failed') &&
 		typeof value.createdAt === 'string' &&
 		typeof value.expiresAt === 'string'
 	);

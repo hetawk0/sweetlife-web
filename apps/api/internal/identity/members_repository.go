@@ -171,9 +171,21 @@ func (repo *Repository) ListPendingInvitations(
 		cursorID = cursor.ID
 	}
 	rows, err := repo.pool.Query(ctx, `
-		SELECT i.id::text, i.email, i.role::text, u.full_name, i.created_at, i.expires_at
+		SELECT i.id::text, i.email, i.role::text, u.full_name,
+		       CASE
+		           WHEN e.id IS NULL THEN 'missing'
+		           WHEN e.status = 'pending' THEN 'queued'
+		           WHEN e.status = 'processing' THEN 'sending'
+		           WHEN e.status = 'sent' THEN 'accepted'
+		           WHEN e.status = 'failed' AND e.attempts >= 20 THEN 'failed'
+		           WHEN e.status = 'failed' THEN 'retrying'
+		           ELSE 'missing'
+		       END,
+		       i.created_at, i.expires_at
 		FROM user_invitations i
 		JOIN users u ON u.id = i.invited_by
+		LEFT JOIN email_outbox e
+		  ON e.idempotency_key = 'invitation:' || encode(i.token_hash, 'hex')
 		WHERE i.company_id = $1
 		  AND i.accepted_at IS NULL AND i.revoked_at IS NULL AND i.expires_at > now()
 		  AND (
@@ -194,7 +206,7 @@ func (repo *Repository) ListPendingInvitations(
 		var invitation PendingInvitation
 		if err := rows.Scan(
 			&invitation.ID, &invitation.Email, &invitation.Role, &invitation.InviterName,
-			&invitation.CreatedAt, &invitation.ExpiresAt,
+			&invitation.EmailDeliveryStatus, &invitation.CreatedAt, &invitation.ExpiresAt,
 		); err != nil {
 			return nil, fmt.Errorf("scan company invitation: %w", err)
 		}

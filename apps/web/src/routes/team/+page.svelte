@@ -51,6 +51,7 @@
 	let inviteEmail = $state('');
 	let inviteRole = $state('agent');
 	let inviting = $state(false);
+	let resendingInvitationID = $state('');
 	let inviteNotice = $state('');
 	let revokingInvitationID = $state('');
 
@@ -212,16 +213,24 @@
 		}
 	}
 
-	async function createInvitation() {
+	async function createInvitation(replacement?: CompanyInvitation) {
+		if (!replacement && inviting) return;
+		if (replacement && resendingInvitationID) return;
 		invitationsError = '';
 		inviteNotice = '';
-		inviting = true;
+		if (replacement) resendingInvitationID = replacement.id;
+		else inviting = true;
 		try {
+			const body: { email: string; role: string; replacesInvitationId?: string } = {
+				email: replacement?.email ?? inviteEmail.trim(),
+				role: replacement?.role ?? inviteRole
+			};
+			if (replacement) body.replacesInvitationId = replacement.id;
 			const response = await companyFetch(
 				`/companies/${encodeURIComponent(selectedCompanyID)}/invitations`,
 				{
 					method: 'POST',
-					body: JSON.stringify({ email: inviteEmail.trim(), role: inviteRole })
+					body: JSON.stringify(body)
 				}
 			);
 			if (response.status === 401) {
@@ -231,15 +240,25 @@
 			if (!response.ok) throw new Error(await problemDetail(response));
 			const result: unknown = await response.json();
 			if (!isCreatedInvitation(result)) throw new Error('The invitation response was invalid.');
-			inviteEmail = '';
-			inviteNotice = 'The invitation was created and its email is queued for delivery.';
+			if (!replacement) inviteEmail = '';
+			inviteNotice = replacement
+				? `A fresh invitation was created for ${result.email}. The previous link is no longer valid.`
+				: `The invitation was created for ${result.email}. Check its email status below.`;
 			invitationCursor = null;
 			await loadInvitations(true);
 		} catch (error) {
 			invitationsError = errorMessage(error, 'The invitation could not be sent.');
 		} finally {
 			inviting = false;
+			resendingInvitationID = '';
 		}
+	}
+
+	async function resendInvitation(invitation: CompanyInvitation) {
+		if (!confirm(`Send a fresh invitation to ${invitation.email}? The current invitation link will stop working.`)) {
+			return;
+		}
+		await createInvitation(invitation);
 	}
 
 	async function revokeInvitation(invitation: CompanyInvitation) {
@@ -410,11 +429,13 @@
 							{inviting}
 							{inviteNotice}
 							{revokingInvitationID}
+							{resendingInvitationID}
 							{roles}
 							onEmailChange={(value) => (inviteEmail = value)}
 							onRoleChange={(value) => (inviteRole = value)}
 							onCreateInvitation={() => void createInvitation()}
 							onRevokeInvitation={(invitation) => void revokeInvitation(invitation)}
+							onResendInvitation={(invitation) => void resendInvitation(invitation)}
 							onLoadMore={() => void loadInvitations(false)}
 						/>
 					</div>

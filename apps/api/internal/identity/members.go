@@ -36,12 +36,13 @@ type CompanyMember struct {
 }
 
 type PendingInvitation struct {
-	ID          string    `json:"id"`
-	Email       string    `json:"email"`
-	Role        string    `json:"role"`
-	InviterName string    `json:"inviterName"`
-	CreatedAt   time.Time `json:"createdAt"`
-	ExpiresAt   time.Time `json:"expiresAt"`
+	ID                  string    `json:"id"`
+	Email               string    `json:"email"`
+	Role                string    `json:"role"`
+	InviterName         string    `json:"inviterName"`
+	EmailDeliveryStatus string    `json:"emailDeliveryStatus"`
+	CreatedAt           time.Time `json:"createdAt"`
+	ExpiresAt           time.Time `json:"expiresAt"`
 }
 
 type MemberQuery struct {

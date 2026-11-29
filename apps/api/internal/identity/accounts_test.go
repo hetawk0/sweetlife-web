@@ -16,6 +16,7 @@ import (
 type fakeAccountStore struct {
 	user                      User
 	invitation                Invitation
+	invitationReplacesID      string
 	invitationHash            []byte
 	invitationEmail           []byte
 	invitationIdempotency     string
@@ -66,12 +67,14 @@ func (store *fakeAccountStore) FindUserByEmail(context.Context, string) (User, e
 func (store *fakeAccountStore) CreateInvitation(
 	_ context.Context,
 	_, _, emailAddress, role string,
+	replacesInvitationID string,
 	tokenHash []byte,
 	expiresAt time.Time,
 	sealedPayload []byte,
 	idempotencyKey string,
 ) (Invitation, error) {
 	store.invitationHash = append([]byte(nil), tokenHash...)
+	store.invitationReplacesID = replacesInvitationID
 	store.resetExpiry = expiresAt
 	store.invitationEmail = append([]byte(nil), sealedPayload...)
 	store.invitationIdempotency = idempotencyKey
@@ -538,7 +541,7 @@ func TestCreateInvitationStoresOnlyHashAndEncryptedEmail(t *testing.T) {
 	store := &fakeAccountStore{}
 	service, payloadCipher := newTestAccountService(t, store, true)
 	invitation, err := service.CreateInvitation(
-		context.Background(), "owner-1", "company-1", "staff@example.test", "warehouse",
+		context.Background(), "owner-1", "company-1", "staff@example.test", "warehouse", "",
 	)
 	if err != nil {
 		t.Fatalf("create invitation: %v", err)
@@ -547,6 +550,9 @@ func TestCreateInvitationStoresOnlyHashAndEncryptedEmail(t *testing.T) {
 		!store.resetExpiry.After(time.Now()) ||
 		!strings.HasPrefix(store.invitationIdempotency, "invitation:") {
 		t.Fatal("invitation was not saved with its expected expiry and idempotency key")
+	}
+	if store.invitationReplacesID != "" {
+		t.Fatalf("new invitation unexpectedly replaces %q", store.invitationReplacesID)
 	}
 	plaintext, err := payloadCipher.Open(store.invitationEmail, notifications.PayloadContext{
 		Category: "user_management", TemplateKey: "user_invitation",
@@ -564,6 +570,27 @@ func TestCreateInvitationStoresOnlyHashAndEncryptedEmail(t *testing.T) {
 	}
 	if strings.Contains(string(store.invitationEmail), data.ActionURL) {
 		t.Fatal("encrypted invitation payload must not contain the plaintext link")
+	}
+}
+
+func TestCreateInvitationCanReplacePendingInvitation(t *testing.T) {
+	t.Parallel()
+
+	store := &fakeAccountStore{}
+	service, _ := newTestAccountService(t, store, true)
+	replacedID := "11111111-1111-4111-8111-111111111111"
+	if _, err := service.CreateInvitation(
+		context.Background(), "owner-1", "company-1", "staff@example.test", "warehouse", replacedID,
+	); err != nil {
+		t.Fatalf("replace pending invitation: %v", err)
+	}
+	if store.invitationReplacesID != replacedID {
+		t.Fatalf("replaced invitation ID = %q, want %q", store.invitationReplacesID, replacedID)
+	}
+	if _, err := service.CreateInvitation(
+		context.Background(), "owner-1", "company-1", "staff@example.test", "warehouse", "invalid",
+	); err != ErrInvalidAccount {
+		t.Fatalf("invalid replacement ID error = %v", err)
 	}
 }
 
@@ -608,7 +635,7 @@ func TestAccountActionEmailRequiresConfiguredDelivery(t *testing.T) {
 	store := &fakeAccountStore{}
 	service, _ := newTestAccountService(t, store, false)
 	if _, err := service.CreateInvitation(
-		context.Background(), "owner-1", "company-1", "staff@example.test", "warehouse",
+		context.Background(), "owner-1", "company-1", "staff@example.test", "warehouse", "",
 	); err != ErrEmailUnavailable {
 		t.Fatalf("expected email to be unavailable, got %v", err)
 	}

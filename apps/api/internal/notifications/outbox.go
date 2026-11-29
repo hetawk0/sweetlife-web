@@ -196,6 +196,21 @@ func (repo *Repository) claim(ctx context.Context, limit int) ([]queuedEmail, er
 	`); err != nil {
 		return nil, fmt.Errorf("expire stale email verification messages: %w", err)
 	}
+	if _, err := tx.Exec(ctx, `
+		UPDATE email_outbox e
+		SET status = 'failed', attempts = 20, locked_at = NULL,
+		    last_error = 'invitation is no longer active'
+		WHERE e.template_key = 'user_invitation'
+		  AND e.status IN ('pending', 'failed')
+		  AND NOT EXISTS (
+		      SELECT 1
+		      FROM user_invitations i
+		      WHERE e.idempotency_key = 'invitation:' || encode(i.token_hash, 'hex')
+		        AND i.accepted_at IS NULL AND i.revoked_at IS NULL AND i.expires_at > now()
+		  )
+	`); err != nil {
+		return nil, fmt.Errorf("expire inactive invitation emails: %w", err)
+	}
 
 	rows, err := tx.Query(ctx, `
 		WITH candidates AS (
@@ -228,10 +243,20 @@ func (repo *Repository) claim(ctx context.Context, limit int) ([]queuedEmail, er
 			          AND c.email = u.email AND u.is_active AND u.email_verified_at IS NULL
 			    )
 			)
+			AND (
+			    template_key <> 'user_invitation'
+			    OR EXISTS (
+			        SELECT 1
+			        FROM user_invitations i
+			        WHERE email_outbox.idempotency_key = 'invitation:' || encode(i.token_hash, 'hex')
+			          AND i.accepted_at IS NULL AND i.revoked_at IS NULL AND i.expires_at > now()
+			    )
+			)
 			ORDER BY
 				CASE WHEN template_key = 'mfa_login_code' THEN 0
 				     WHEN template_key = 'email_verification' THEN 1
-				     WHEN template_key = 'password_reset' THEN 2 ELSE 3 END,
+				     WHEN template_key = 'password_reset' THEN 2
+				     WHEN template_key = 'user_invitation' THEN 3 ELSE 4 END,
 				CASE WHEN template_key = 'password_reset' THEN created_at END DESC,
 				available_at, created_at, id
 			LIMIT $2
@@ -301,14 +326,27 @@ type Sender interface {
 	Send(context.Context, email.Message) (email.Receipt, error)
 }
 
+type dispatcherRepository interface {
+	claim(context.Context, int) ([]queuedEmail, error)
+	markSent(context.Context, string) error
+	markFailed(context.Context, queuedEmail) error
+}
+
 type Dispatcher struct {
-	repository *Repository
+	repository dispatcherRepository
 	sender     Sender
 	cipher     *PayloadCipher
 	batchSize  int
 }
 
 func NewDispatcher(repository *Repository, sender Sender, payloadCipher ...*PayloadCipher) (*Dispatcher, error) {
+	if repository == nil {
+		return nil, errors.New("notification repository and email sender are required")
+	}
+	return newDispatcher(repository, sender, payloadCipher...)
+}
+
+func newDispatcher(repository dispatcherRepository, sender Sender, payloadCipher ...*PayloadCipher) (*Dispatcher, error) {
 	if repository == nil || sender == nil {
 		return nil, errors.New("notification repository and email sender are required")
 	}

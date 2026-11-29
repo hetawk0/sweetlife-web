@@ -119,8 +119,9 @@ func (handler *HTTPHandler) createInvitation(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	var body struct {
-		Email string `json:"email"`
-		Role  string `json:"role"`
+		Email                string `json:"email"`
+		Role                 string `json:"role"`
+		ReplacesInvitationID string `json:"replacesInvitationId"`
 	}
 	if !decodeBody(w, r, &body) {
 		return
@@ -131,6 +132,7 @@ func (handler *HTTPHandler) createInvitation(w http.ResponseWriter, r *http.Requ
 	}
 	invitation, err := handler.accounts.CreateInvitation(
 		r.Context(), session.UserID, r.PathValue("companyID"), body.Email, body.Role,
+		body.ReplacesInvitationID,
 	)
 	if err != nil {
 		handler.writeError(w, r, err)

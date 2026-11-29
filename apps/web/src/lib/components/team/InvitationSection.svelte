@@ -16,11 +16,13 @@
 		inviting: boolean;
 		inviteNotice: string;
 		revokingInvitationID: string;
+		resendingInvitationID: string;
 		roles: RoleOption[];
 		onEmailChange: (value: string) => void;
 		onRoleChange: (value: string) => void;
 		onCreateInvitation: () => void;
 		onRevokeInvitation: (invitation: CompanyInvitation) => void;
+		onResendInvitation: (invitation: CompanyInvitation) => void;
 		onLoadMore: () => void;
 	}
 
@@ -34,13 +36,32 @@
 		inviting,
 		inviteNotice,
 		revokingInvitationID,
+		resendingInvitationID,
 		roles,
 		onEmailChange,
 		onRoleChange,
 		onCreateInvitation,
 		onRevokeInvitation,
+		onResendInvitation,
 		onLoadMore
 	}: Props = $props();
+
+	function emailStatusLabel(status: CompanyInvitation['emailDeliveryStatus']): string {
+		switch (status) {
+			case 'accepted':
+				return 'Accepted by email provider — inbox delivery is not confirmed';
+			case 'failed':
+				return 'Delivery failed after retries; send a fresh invitation';
+			case 'missing':
+				return 'Email was not queued; send a fresh invitation';
+			case 'retrying':
+				return 'Delivery needs another attempt';
+			case 'sending':
+				return 'Sending';
+			default:
+				return 'Queued for delivery';
+		}
+	}
 </script>
 
 <section class="grid gap-5 lg:grid-cols-[minmax(18rem,0.75fr)_minmax(0,1.25fr)]">
@@ -93,7 +114,9 @@
 		<div class="mb-4 flex items-start justify-between gap-3">
 			<div>
 				<h2 class="mb-1 text-lg font-bold">Pending invitations</h2>
-				<p class="mb-0 text-sm text-text-muted">Invitations expire after seven days.</p>
+				<p class="mb-0 text-sm text-text-muted">
+					Invitations expire after seven days. Provider acceptance does not confirm inbox delivery.
+				</p>
 			</div>
 			<span class="rounded-full bg-surface-tint px-3 py-1 text-xs font-semibold">
 				{invitations.length}{invitationCursor ? '+' : ''}
@@ -124,14 +147,26 @@
 							<span class="text-xs capitalize text-text-muted">
 								{invitation.role} · expires {new Date(invitation.expiresAt).toLocaleDateString()}
 							</span>
+							<span class="mt-1 block text-xs {invitation.emailDeliveryStatus === 'accepted' ? 'text-success' : invitation.emailDeliveryStatus === 'failed' || invitation.emailDeliveryStatus === 'missing' ? 'text-danger' : 'text-text-muted'}">
+								Email: {emailStatusLabel(invitation.emailDeliveryStatus)}
+							</span>
 						</div>
-						<button
-							class="min-h-9 rounded-md border border-danger/30 px-3 text-xs font-semibold text-danger hover:bg-danger-bg disabled:opacity-50"
-							disabled={revokingInvitationID !== '' || invitationsLoading}
-							onclick={() => onRevokeInvitation(invitation)}
-						>
-							{revokingInvitationID === invitation.id ? 'Revoking…' : 'Revoke'}
-						</button>
+						<div class="flex flex-wrap gap-2">
+							<button
+								class="min-h-9 rounded-md border border-border px-3 text-xs font-semibold text-primary hover:bg-surface-tint disabled:opacity-50"
+								disabled={resendingInvitationID !== '' || inviting || invitationsLoading}
+								onclick={() => onResendInvitation(invitation)}
+							>
+								{resendingInvitationID === invitation.id ? 'Sending…' : 'Resend invite'}
+							</button>
+							<button
+								class="min-h-9 rounded-md border border-danger/30 px-3 text-xs font-semibold text-danger hover:bg-danger-bg disabled:opacity-50"
+								disabled={revokingInvitationID !== '' || resendingInvitationID !== '' || inviting || invitationsLoading}
+								onclick={() => onRevokeInvitation(invitation)}
+							>
+								{revokingInvitationID === invitation.id ? 'Revoking…' : 'Revoke'}
+							</button>
+						</div>
 					</li>
 				{/each}
 			</ul>

@@ -115,7 +115,8 @@ func TestPostgresSessionRotationAndRateLimiting(t *testing.T) {
 	invitations, err := memberService.ListInvitations(
 		ctx, companyID, httpapi.PageQuery{Limit: 1},
 	)
-	if err != nil || len(invitations.Items) != 1 || invitations.Items[0].ID != invitationID {
+	if err != nil || len(invitations.Items) != 1 || invitations.Items[0].ID != invitationID ||
+		invitations.Items[0].EmailDeliveryStatus != "missing" {
 		t.Fatalf("list test invitation: page=%#v err=%v", invitations, err)
 	}
 	if err := memberService.RevokeInvitation(ctx, userID, companyID, invitationID); err != nil {
@@ -252,14 +253,79 @@ func TestPostgresSessionRotationAndRateLimiting(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create invitation token: %v", err)
 	}
+	invitationEmail := "warehouse-" + userID + "@example.test"
 	invitation, err := repository.CreateInvitation(
-		ctx, userID, companyID, "warehouse-"+userID+"@example.test", "warehouse",
+		ctx, userID, companyID, invitationEmail, "warehouse", "",
 		invitationHash[:], time.Now().Add(time.Hour), []byte("encrypted invitation payload"),
-		"integration-invitation:"+uuid.NewString(),
+		"invitation:"+hex.EncodeToString(invitationHash[:]),
 	)
 	if err != nil {
 		t.Fatalf("create invitation and outbox record: %v", err)
 	}
+	invitationStatusPage, err := memberService.ListInvitations(
+		ctx, companyID, httpapi.PageQuery{Limit: 10},
+	)
+	if err != nil || len(invitationStatusPage.Items) != 1 ||
+		invitationStatusPage.Items[0].EmailDeliveryStatus != "queued" {
+		t.Fatalf("queued invitation status = %#v, err=%v", invitationStatusPage, err)
+	}
+	oldInvitationID := invitation.ID
+	oldInvitationHash := append([]byte(nil), invitationHash[:]...)
+	_, replacementHash, err := auth.NewOpaqueToken()
+	if err != nil {
+		t.Fatalf("create replacement invitation token: %v", err)
+	}
+	replacement, err := repository.CreateInvitation(
+		ctx, userID, companyID, invitationEmail, "warehouse", oldInvitationID,
+		replacementHash[:], time.Now().Add(time.Hour),
+		[]byte("encrypted replacement invitation payload"),
+		"invitation:"+hex.EncodeToString(replacementHash[:]),
+	)
+	if err != nil {
+		t.Fatalf("replace pending invitation: %v", err)
+	}
+	if replacement.ID == oldInvitationID {
+		t.Fatal("resending an invitation must create a new invitation record")
+	}
+	var oldEmailStatus string
+	var oldEmailAttempts int
+	if err := pool.QueryRow(ctx, `
+		SELECT status, attempts FROM email_outbox
+		WHERE idempotency_key = 'invitation:' || encode($1, 'hex')
+	`, oldInvitationHash).Scan(&oldEmailStatus, &oldEmailAttempts); err != nil ||
+		oldEmailStatus != "failed" || oldEmailAttempts != 20 {
+		t.Fatalf("replaced invitation email state = %q after %d attempts, err=%v",
+			oldEmailStatus, oldEmailAttempts, err)
+	}
+	if _, err := repository.AcceptInvitation(
+		ctx, oldInvitationHash, "", "Warehouse User", "unused-test-password-hash",
+	); !errors.Is(err, ErrInvitationInvalid) {
+		t.Fatalf("replaced invitation token error = %v", err)
+	}
+	invitationStatusPage, err = memberService.ListInvitations(
+		ctx, companyID, httpapi.PageQuery{Limit: 10},
+	)
+	if err != nil || len(invitationStatusPage.Items) != 1 ||
+		invitationStatusPage.Items[0].ID != replacement.ID ||
+		invitationStatusPage.Items[0].EmailDeliveryStatus != "queued" {
+		t.Fatalf("replacement invitation status = %#v, err=%v", invitationStatusPage, err)
+	}
+	if _, err := pool.Exec(ctx, `
+		UPDATE email_outbox
+		SET status = 'sent', sent_at = now()
+		WHERE idempotency_key = $1
+	`, "invitation:"+hex.EncodeToString(replacementHash[:])); err != nil {
+		t.Fatalf("mark replacement invitation email accepted: %v", err)
+	}
+	invitationStatusPage, err = memberService.ListInvitations(
+		ctx, companyID, httpapi.PageQuery{Limit: 10},
+	)
+	if err != nil || len(invitationStatusPage.Items) != 1 ||
+		invitationStatusPage.Items[0].EmailDeliveryStatus != "accepted" {
+		t.Fatalf("accepted invitation email status = %#v, err=%v", invitationStatusPage, err)
+	}
+	invitation = replacement
+	invitationHash = replacementHash
 	accepted, err := repository.AcceptInvitation(
 		ctx, invitationHash[:], "", "Warehouse User", "unused-test-password-hash",
 	)
@@ -287,7 +353,7 @@ func TestPostgresSessionRotationAndRateLimiting(t *testing.T) {
 	}
 	googleInviteEmail := "google-invite-" + uuid.NewString() + "@example.test"
 	if _, err := repository.CreateInvitation(
-		ctx, userID, companyID, googleInviteEmail, "viewer", googleInviteHash[:],
+		ctx, userID, companyID, googleInviteEmail, "viewer", "", googleInviteHash[:],
 		time.Now().Add(time.Hour), []byte("encrypted Google invitation payload"),
 		"integration-google-invitation:"+uuid.NewString(),
 	); err != nil {

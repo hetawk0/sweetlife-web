@@ -925,7 +925,7 @@ paths:
         - { name: cursor, in: query, schema: { type: string, maxLength: 2048 } }
       responses:
         "200":
-          description: A company-scoped, cursor-paginated list of pending invitations.
+          description: A company-scoped, cursor-paginated list of pending invitations with email-provider status.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/InvitationPage" }
@@ -948,14 +948,19 @@ paths:
             schema:
               type: object
               required: [email, role]
+              additionalProperties: false
               properties:
                 email: { type: string, format: email, maxLength: 320 }
                 role:
                   type: string
                   enum: [manager, accountant, warehouse, agent, viewer]
+                replacesInvitationId:
+                  type: string
+                  format: uuid
+                  description: Optional pending invitation to revoke and replace with a fresh link.
       responses:
         "201":
-          description: Invitation and encrypted email payload queued atomically.
+          description: Invitation and encrypted email payload queued atomically. Provider acceptance and inbox delivery are tracked separately.
           content:
             application/json:
               schema:
@@ -969,6 +974,7 @@ paths:
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
         "409": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
         "503": { $ref: "#/components/responses/Problem" }
   /api/v1/companies/{companyID}/invitations/{invitationID}:
     delete:
@@ -1009,14 +1015,19 @@ paths:
             schema:
               type: object
               required: [email, role]
+              additionalProperties: false
               properties:
                 email: { type: string, format: email, maxLength: 320 }
                 role:
                   type: string
                   enum: [manager, accountant, warehouse, agent, viewer]
+                replacesInvitationId:
+                  type: string
+                  format: uuid
+                  description: Optional pending invitation to revoke and replace with a fresh link.
       responses:
         "201":
-          description: Invitation and encrypted email payload queued atomically.
+          description: Invitation and encrypted email payload queued atomically. Provider acceptance and inbox delivery are tracked separately.
           content:
             application/json:
               schema:
@@ -1026,8 +1037,12 @@ paths:
                   id: { type: string, format: uuid }
                   email: { type: string, format: email }
                   role: { type: string }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
         "409": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
   /api/v1/auth/invitations/accept:
     post:
       operationId: acceptCompanyInvitation
@@ -1142,12 +1157,16 @@ components:
         updatedAt: { type: string, format: date-time }
     PendingInvitation:
       type: object
-      required: [id, email, role, inviterName, createdAt, expiresAt]
+      required: [id, email, role, inviterName, emailDeliveryStatus, createdAt, expiresAt]
       properties:
         id: { type: string, format: uuid }
         email: { type: string, format: email }
         role: { type: string, enum: [manager, accountant, warehouse, agent, viewer] }
         inviterName: { type: string }
+        emailDeliveryStatus:
+          type: string
+          enum: [missing, queued, sending, accepted, retrying, failed]
+          description: accepted means the email provider accepted the message; it does not confirm inbox delivery.
         createdAt: { type: string, format: date-time }
         expiresAt: { type: string, format: date-time }
     MemberPage:
