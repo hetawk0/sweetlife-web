@@ -6,6 +6,7 @@
 	let step = $state('');
 	let identifier = $state('');
 	let password = $state('');
+	let passwordVisible = $state(false);
 	let code = $state('');
 	let enrollment = $state<{ secret: string; provisioningUri: string } | null>(null);
 	let recoveryCodes = $state<string[]>([]);
@@ -245,17 +246,59 @@
 							class="min-h-12 rounded-lg border border-border-input bg-surface px-3 font-normal outline-none focus:border-focus-ring focus:ring-2 focus:ring-focus-ring/20"
 						/>
 					</label>
-					<label class="grid gap-1.5 text-sm font-semibold" for="password">
-						Password
-						<input
-							id="password"
-							type="password"
-							bind:value={password}
-							autocomplete="current-password"
-							required
-							class="min-h-12 rounded-lg border border-border-input bg-surface px-3 font-normal outline-none focus:border-focus-ring focus:ring-2 focus:ring-focus-ring/20"
-						/>
-					</label>
+					<div class="grid gap-1.5">
+						<label class="text-sm font-semibold" for="password">Password</label>
+						<div class="relative">
+							<input
+								id="password"
+								type={passwordVisible ? 'text' : 'password'}
+								bind:value={password}
+								autocomplete="current-password"
+								required
+								class="min-h-12 w-full rounded-lg border border-border-input bg-surface px-3 pr-12 font-normal outline-none focus:border-focus-ring focus:ring-2 focus:ring-focus-ring/20"
+							/>
+							<button
+								type="button"
+								aria-label={passwordVisible ? 'Hide password' : 'Show password'}
+								aria-pressed={passwordVisible}
+								aria-controls="password"
+								onclick={() => (passwordVisible = !passwordVisible)}
+								class="absolute right-1 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-md text-text-muted hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+							>
+								{#if passwordVisible}
+									<svg
+										aria-hidden="true"
+										class="h-5 w-5"
+										viewBox="0 0 24 24"
+										fill="none"
+										stroke="currentColor"
+										stroke-width="1.8"
+										stroke-linecap="round"
+										stroke-linejoin="round"
+									>
+										<path d="m3 3 18 18" />
+										<path d="M10.6 10.6a2 2 0 0 0 2.8 2.8" />
+										<path d="M9.9 5.2A10.8 10.8 0 0 1 12 5c6.5 0 9.75 7 9.75 7a13.6 13.6 0 0 1-3 3.8" />
+										<path d="M6.6 6.6C3.7 8.3 2.25 12 2.25 12s3.25 7 9.75 7a10.9 10.9 0 0 0 4.1-.8" />
+									</svg>
+								{:else}
+									<svg
+										aria-hidden="true"
+										class="h-5 w-5"
+										viewBox="0 0 24 24"
+										fill="none"
+										stroke="currentColor"
+										stroke-width="1.8"
+										stroke-linecap="round"
+										stroke-linejoin="round"
+									>
+										<path d="M2.25 12s3.25-7 9.75-7 9.75 7 9.75 7-3.25 7-9.75 7-9.75-7-9.75-7Z" />
+										<circle cx="12" cy="12" r="3" />
+									</svg>
+								{/if}
+							</button>
+						</div>
+					</div>
 					<div class="-mt-1 text-right">
 						<a class="text-sm font-semibold text-primary underline" href="/reset-password">Forgot password?</a>
 					</div>
