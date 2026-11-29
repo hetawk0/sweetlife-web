@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 )
 
@@ -12,8 +13,9 @@ type Database interface {
 }
 
 type APIHandlers struct {
-	Auth      http.Handler
-	Companies http.Handler
+	Auth          http.Handler
+	Companies     http.Handler
+	AfterMutation func(context.Context) error
 }
 
 func NewServer(database Database, site http.Handler, routes APIHandlers) http.Handler {
@@ -38,7 +40,67 @@ func NewServer(database Database, site http.Handler, routes APIHandlers) http.Ha
 	mux.HandleFunc("/api/", apiNotFound)
 	mux.Handle("/", site)
 
-	return securityHeaders(requestIDMiddleware(mux))
+	var handler http.Handler = mux
+	handler = mutationDispatchMiddleware(handler, routes.AfterMutation)
+	return securityHeaders(requestIDMiddleware(handler))
+}
+
+func mutationDispatchMiddleware(next http.Handler, dispatch func(context.Context) error) http.Handler {
+	if dispatch == nil {
+		return next
+	}
+
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !isAPIWrite(r) {
+			next.ServeHTTP(w, r)
+			return
+		}
+
+		response := &mutationResponseWriter{ResponseWriter: w}
+		next.ServeHTTP(response, r)
+		if response.statusCode != 0 && (response.statusCode < http.StatusOK || response.statusCode >= http.StatusMultipleChoices) {
+			return
+		}
+		if err := dispatch(r.Context()); err != nil {
+			slog.Error("API-triggered notification dispatch failed", "request_id", requestID(r), "error", err)
+		}
+	})
+}
+
+type mutationResponseWriter struct {
+	http.ResponseWriter
+	statusCode int
+}
+
+func (w *mutationResponseWriter) WriteHeader(statusCode int) {
+	if w.statusCode == 0 {
+		w.statusCode = statusCode
+	}
+	w.ResponseWriter.WriteHeader(statusCode)
+}
+
+func (w *mutationResponseWriter) Write(body []byte) (int, error) {
+	if w.statusCode == 0 {
+		w.WriteHeader(http.StatusOK)
+	}
+	return w.ResponseWriter.Write(body)
+}
+
+func (w *mutationResponseWriter) Unwrap() http.ResponseWriter {
+	return w.ResponseWriter
+}
+
+func isAPIWrite(r *http.Request) bool {
+	if !strings.HasPrefix(r.URL.Path, "/api/v1/") ||
+		r.URL.Path == "/api/v1/healthz" || r.URL.Path == "/api/v1/readyz" {
+		return false
+	}
+	switch r.Method {
+	case http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
+		return true
+	default:
+		return false
+	}
 }
 
 func authUnavailable(w http.ResponseWriter, r *http.Request) {

@@ -48,7 +48,6 @@ func Run() error {
 	var database httpapi.Database
 	var routes httpapi.APIHandlers
 	var emailClient *email.Client
-	var notificationRepository *notifications.Repository
 	var payloadCipher *notifications.PayloadCipher
 	if len(cfg.MFAEncryptionKey) == 32 {
 		payloadCipher, err = notifications.NewPayloadCipher(cfg.MFAEncryptionKey)
@@ -69,17 +68,15 @@ func Run() error {
 	if pool != nil {
 		database = pool
 		if emailClient != nil {
-			notificationRepository, err = notifications.NewRepository(pool)
+			notificationRepository, err := notifications.NewRepository(pool)
 			if err != nil {
 				return err
 			}
-			notificationWorker, err := notifications.NewWorker(notificationRepository, emailClient, payloadCipher)
+			notificationDispatcher, err := notifications.NewDispatcher(notificationRepository, emailClient, payloadCipher)
 			if err != nil {
 				return err
 			}
-			workerContext, stopWorker := context.WithCancel(context.Background())
-			defer stopWorker()
-			go notificationWorker.Run(workerContext)
+			routes.AfterMutation = notificationDispatcher.DispatchPending
 		}
 		repository, err := identity.NewRepository(pool)
 		if err != nil {

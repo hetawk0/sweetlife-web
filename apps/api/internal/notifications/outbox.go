@@ -16,7 +16,7 @@ import (
 )
 
 const (
-	defaultBatchSize = 20
+	defaultBatchSize = 1
 	maxRetryAttempts = 20
 	maxSealedPayload = 64 * 1024
 )
@@ -223,42 +223,30 @@ type Sender interface {
 	Send(context.Context, email.Message) (email.Receipt, error)
 }
 
-type Worker struct {
+type Dispatcher struct {
 	repository *Repository
 	sender     Sender
 	cipher     *PayloadCipher
 	batchSize  int
-	interval   time.Duration
 }
 
-func NewWorker(repository *Repository, sender Sender, payloadCipher ...*PayloadCipher) (*Worker, error) {
+func NewDispatcher(repository *Repository, sender Sender, payloadCipher ...*PayloadCipher) (*Dispatcher, error) {
 	if repository == nil || sender == nil {
 		return nil, errors.New("notification repository and email sender are required")
 	}
-	worker := &Worker{repository: repository, sender: sender, batchSize: defaultBatchSize, interval: 5 * time.Second}
+	dispatcher := &Dispatcher{repository: repository, sender: sender, batchSize: defaultBatchSize}
 	if len(payloadCipher) > 0 {
-		worker.cipher = payloadCipher[0]
+		dispatcher.cipher = payloadCipher[0]
 	}
-	return worker, nil
+	return dispatcher, nil
 }
 
-func (worker *Worker) Run(ctx context.Context) {
-	ticker := time.NewTicker(worker.interval)
-	defer ticker.Stop()
-	for {
-		if err := worker.processBatch(ctx); err != nil && ctx.Err() == nil {
-			slog.Error("notification batch failed", "error", err)
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-		}
-	}
+func (dispatcher *Dispatcher) DispatchPending(ctx context.Context) error {
+	return dispatcher.processBatch(ctx)
 }
 
-func (worker *Worker) processBatch(ctx context.Context) error {
-	messages, err := worker.repository.claim(ctx, worker.batchSize)
+func (dispatcher *Dispatcher) processBatch(ctx context.Context) error {
+	messages, err := dispatcher.repository.claim(ctx, dispatcher.batchSize)
 	if err != nil {
 		return err
 	}
@@ -268,20 +256,20 @@ func (worker *Worker) processBatch(ctx context.Context) error {
 		}
 		payload := queued.Payload
 		if len(queued.PayloadEnc) > 0 {
-			if worker.cipher == nil {
+			if dispatcher.cipher == nil {
 				err := errors.New("encrypted action email cannot be delivered without its key")
-				if markErr := worker.repository.markFailed(ctx, queued); markErr != nil {
+				if markErr := dispatcher.repository.markFailed(ctx, queued); markErr != nil {
 					return errors.Join(err, markErr)
 				}
 				continue
 			}
-			payload, err = worker.cipher.Open(queued.PayloadEnc, PayloadContext{
+			payload, err = dispatcher.cipher.Open(queued.PayloadEnc, PayloadContext{
 				Category: queued.Category, TemplateKey: queued.TemplateKey,
 				RecipientEmail: queued.RecipientEmail, IdempotencyKey: queued.IdempotencyKey,
 			})
 			if err != nil {
 				slog.Error("notification action payload could not be decrypted", "notification_id", queued.ID, "error", err)
-				if markErr := worker.repository.markFailed(ctx, queued); markErr != nil {
+				if markErr := dispatcher.repository.markFailed(ctx, queued); markErr != nil {
 					return errors.Join(err, markErr)
 				}
 				continue
@@ -289,7 +277,7 @@ func (worker *Worker) processBatch(ctx context.Context) error {
 		}
 		var data email.TemplateData
 		if err := json.Unmarshal(payload, &data); err != nil {
-			if markErr := worker.repository.markFailed(ctx, queued); markErr != nil {
+			if markErr := dispatcher.repository.markFailed(ctx, queued); markErr != nil {
 				return errors.Join(err, markErr)
 			}
 			continue
@@ -297,16 +285,16 @@ func (worker *Worker) processBatch(ctx context.Context) error {
 		message, err := email.RenderTemplate(queued.TemplateKey, queued.RecipientEmail, data)
 		if err == nil {
 			message.IdempotencyKey = queued.IdempotencyKey
-			_, err = worker.sender.Send(ctx, message)
+			_, err = dispatcher.sender.Send(ctx, message)
 		}
 		if err != nil {
 			slog.Warn("notification email delivery failed", "notification_id", queued.ID, "error", err)
-			if markErr := worker.repository.markFailed(ctx, queued); markErr != nil {
+			if markErr := dispatcher.repository.markFailed(ctx, queued); markErr != nil {
 				return errors.Join(err, markErr)
 			}
 			continue
 		}
-		if err := worker.repository.markSent(ctx, queued.ID); err != nil {
+		if err := dispatcher.repository.markSent(ctx, queued.ID); err != nil {
 			return err
 		}
 	}

@@ -152,6 +152,41 @@ func TestCompanyHandlerReceivesVersionedCompanyPath(t *testing.T) {
 	}
 }
 
+func TestMutationHookRunsOnlyAfterAPIWriteRequests(t *testing.T) {
+	var dispatches int
+	authHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/auth/sessions" {
+			http.NotFound(w, r)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	site := website.NewWithFS(fstest.MapFS{
+		"pages/index.html": &fstest.MapFile{Data: []byte("<html>Sweet Life</html>")},
+	})
+	server := NewServer(nil, site, APIHandlers{
+		Auth: authHandler,
+		AfterMutation: func(context.Context) error {
+			dispatches++
+			return nil
+		},
+	})
+
+	response := httptest.NewRecorder()
+	server.ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/api/v1/auth/sessions", nil))
+	if response.Code != http.StatusNoContent || dispatches != 1 {
+		t.Fatalf("write request: status=%d dispatches=%d, want status=%d dispatches=1",
+			response.Code, dispatches, http.StatusNoContent)
+	}
+
+	server.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/api/v1/auth/not-found", nil))
+	server.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/api/v1/auth/sessions", nil))
+	server.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/api/v1/healthz", nil))
+	if dispatches != 1 {
+		t.Fatalf("failed, read, and health requests dispatched %d times, want 1", dispatches)
+	}
+}
+
 func TestHealthEndpointRejectsUnsupportedMethod(t *testing.T) {
 	t.Parallel()
 
