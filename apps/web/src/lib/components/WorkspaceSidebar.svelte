@@ -13,7 +13,7 @@
 			platformRole?: string;
 			memberships: Membership[];
 		};
-		active: 'overview' | 'products' | 'stock' | 'production' | 'agents' | 'contacts' | 'profile' | 'setup' | 'accounting' | 'team';
+		active: 'overview' | 'products' | 'stock' | 'production' | 'agents' | 'contacts' | 'profile' | 'setup' | 'accounting' | 'reports' | 'team';
 		selectedCompanyId?: string;
 		onSelectCompany?: (companyId: string) => void;
 	}
@@ -26,7 +26,7 @@
 		{ name: 'Production', mark: 'PR', roles: ['owner', 'manager', 'warehouse'] },
 		{ name: 'Money', mark: 'MO', roles: ['owner', 'manager', 'accountant', 'agent'] },
 		{ name: 'Expenses', mark: 'EX', roles: ['owner', 'manager', 'accountant', 'agent'] },
-		{ name: 'Reports', mark: 'RE', roles: ['owner', 'manager', 'accountant', 'viewer', 'agent'] }
+		{ name: 'Reports', mark: 'RE', roles: ['owner', 'manager', 'accountant', 'viewer'] }
 	];
 
 	const activeLinkClasses =
@@ -142,7 +142,7 @@
 				<span>Contacts</span>
 			</a>
 		{/if}
-		{#each sections.filter((section) => !['Stock', 'Production'].includes(section.name) && session.memberships.some((membership) => section.roles.includes(membership.role))) as section}
+		{#each sections.filter((section) => !['Stock', 'Production', 'Reports'].includes(section.name) && session.memberships.some((membership) => section.roles.includes(membership.role))) as section}
 			<div
 				class="flex min-h-10 items-center gap-3 rounded-lg px-3 text-sm text-nav-text/80 max-md:min-h-9 max-md:px-2 max-md:text-xs"
 				aria-disabled="true"
@@ -153,6 +153,16 @@
 				<span class="ml-auto text-[0.62rem] text-nav-text/70 max-md:hidden">Soon</span>
 			</div>
 		{/each}
+		{#if session.memberships.some((membership) => ['owner', 'manager', 'accountant', 'viewer'].includes(membership.role))}
+			<a
+				href="/reports"
+				class={active === 'reports' ? activeLinkClasses : idleLinkClasses}
+				aria-current={active === 'reports' ? 'page' : undefined}
+			>
+				<span class="w-6 text-center text-[0.64rem] font-bold" aria-hidden="true">RE</span>
+				<span>Reports</span>
+			</a>
+		{/if}
 		{#if session.memberships.some((membership) => ['owner', 'accountant'].includes(membership.role))}
 			<p class="mb-1 ml-2 mt-5 text-[0.62rem] font-bold tracking-[0.12em] text-nav-text/70 max-md:hidden">
 				ACCOUNTING

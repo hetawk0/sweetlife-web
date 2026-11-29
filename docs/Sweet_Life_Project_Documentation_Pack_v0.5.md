@@ -12,6 +12,8 @@
 >
 > **Mobile implementation status (2026-11-30).** The Flutter app now has secure sign-in/MFA, a brand-aligned responsive shell, company switching, role-aware navigation and an owner-facing dashboard layout. Navigation and company selection adapt to iOS and Android conventions. It is not yet a field-ready operations app: business workflows, mobile reports, local business-record storage and PowerSync are not connected. Dashboard values remain unavailable until authorized reporting endpoints return real, company-scoped data; never substitute sample values. The Go API has product, inventory and agent-stock capabilities, but the Flutter client does not yet consume them. Platform `SuperAdmin` access remains separate from company roles and does not by itself grant access to company books (7.7, 9.1).
 >
+> **Web implementation status (2026-11-30).** The signed-in Reports page now exposes the company-scoped, cursor-paginated trial balance to roles with report access. Other report types, live dashboard analytics, sales, money, expenses and daily reports still require their data APIs and web workflows; they must not display sample business figures (2.6, 7.5, 8).
+>
 > **MFA product decision (2026-11-30).** MFA is optional, off by default, and controlled by each user in their own account. A system-wide Super Admin policy must not force enrollment or verification. The API and web account settings support self-service enrollment, confirmation, recovery codes, and disablement; the Flutter app still needs its own account-security controls (2.3, 6.1, 9.1).
 
 ## 0. How to use this pack
