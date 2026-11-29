@@ -22,6 +22,10 @@ The shared query parser and page response types are in `internal/httpapi/paginat
 
 Authentication and company-management routes are not exposed yet. The internal Argon2id helper establishes the password-storage baseline; sessions, refresh-token rotation, MFA, password reset and authorization must be implemented and tested before any protected business routes are added.
 
+## Transactional email
+
+The internal EKDSend client follows the Group's existing `/api/v1/send` integrations. It sends from the Go server only, uses the `EKDSEND_API_KEY` secret, and never logs provider response bodies or credentials. Set `EKDSEND_FROM` to a verified Sweet Life sender address; `EKDSEND_API_URL` defaults to `https://es.ekddigital.com/api/v1`. Email workflows are not active until their authentication routes are implemented and the service is configured.
+
 Build the frontend and Go server together from the repository root with `npm run build`. The static assets are emitted under `internal/website/public/` and embedded in `bin/sweetlife`. Start the service with `npm run dev:api` during local development or `./bin/sweetlife` after a production build.
 
 Database migrations are embedded, versioned and applied transactionally by the separate `npm run db:migrate` command. The API server never applies migrations during startup. Review the migration and confirm the target database before running the command.

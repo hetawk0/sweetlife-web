@@ -9,8 +9,11 @@ import (
 )
 
 type Config struct {
-	Address     string
-	DatabaseURL string
+	Address       string
+	DatabaseURL   string
+	EKDSendAPIKey string
+	EKDSendAPIURL string
+	EKDSendFrom   string
 }
 
 func Load() (Config, error) {
@@ -36,7 +39,10 @@ func Load() (Config, error) {
 	}
 
 	return Config{
-		Address:     address,
-		DatabaseURL: strings.TrimSpace(os.Getenv("DATABASE_URL")),
+		Address:       address,
+		DatabaseURL:   strings.TrimSpace(os.Getenv("DATABASE_URL")),
+		EKDSendAPIKey: strings.TrimSpace(os.Getenv("EKDSEND_API_KEY")),
+		EKDSendAPIURL: strings.TrimSpace(os.Getenv("EKDSEND_API_URL")),
+		EKDSendFrom:   strings.TrimSpace(os.Getenv("EKDSEND_FROM")),
 	}, nil
 }
