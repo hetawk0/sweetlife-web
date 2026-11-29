@@ -188,10 +188,10 @@
 	<div class="min-h-screen bg-bg font-sans text-text">
 		<header class="border-b border-border bg-surface">
 			<div class="mx-auto flex max-w-5xl items-center justify-between gap-4 px-5 py-4 sm:px-8">
-				<a href="/" aria-label="Sweet Life overview" class="block h-12 w-36">
+				<a href="/dashboard" aria-label="Sweet Life overview" class="block h-12 w-36">
 					<img src={logoUrl} alt="Sweet Life Group of Company" class="h-full w-full object-contain" />
 				</a>
-				<a href="/" class="text-sm font-semibold text-primary underline underline-offset-4">
+				<a href="/dashboard" class="text-sm font-semibold text-primary underline underline-offset-4">
 					Back to overview
 				</a>
 			</div>

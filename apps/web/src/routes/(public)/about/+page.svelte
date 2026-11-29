@@ -1,6 +1,4 @@
 <script lang="ts">
-	import logoUrl from '../../../../../packages/ui-tokens/assets/logo/SweetLife.webp';
-
 	const routes = ['China to Liberia', 'China to Ghana'];
 	const cargoModes = [
 		{
@@ -29,53 +27,24 @@
 </script>
 
 <svelte:head>
-	<title>Sweet Life Mineral Water | Bookkeeping and Operations</title>
+	<title>About Sweet Life Group of Company | Mineral Water and Cargo</title>
 	<meta
 		name="description"
-		content="Learn about Sweet Life Mineral Water and the bookkeeping platform being built around production, stock, agent sales, collections and reporting."
+		content="Learn about Sweet Life Group of Company, including Sweet Life Mineral Water and Sweet Life Cargo."
 	/>
 	<meta name="robots" content="index,follow" />
 	<link rel="canonical" href="https://sweetlife.ekddigital.com/about" />
 	<meta property="og:type" content="website" />
-	<meta property="og:title" content="Sweet Life Mineral Water | Bookkeeping and Operations" />
+	<meta property="og:title" content="About Sweet Life Group of Company | Mineral Water and Cargo" />
 	<meta
 		property="og:description"
-		content="Bookkeeping and operations for Sweet Life Mineral Water, connected to the daily work of production, stock and sales."
+		content="Meet the two businesses that make up Sweet Life Group of Company."
 	/>
 	<meta property="og:url" content="https://sweetlife.ekddigital.com/about" />
 	<meta name="twitter:card" content="summary" />
 </svelte:head>
 
-<a
-	href="#main"
-	class="sr-only z-50 rounded-lg bg-surface px-4 py-3 font-semibold text-text focus:not-sr-only focus:fixed focus:left-4 focus:top-4"
->
-	Skip to content
-</a>
-
-<div class="min-h-screen bg-bg font-sans text-text">
-	<header class="border-b border-border bg-surface">
-		<div class="mx-auto flex max-w-7xl items-center justify-between gap-5 px-5 py-4 sm:px-8">
-			<a href="/about" class="flex min-w-0 items-center gap-3" aria-label="Sweet Life home">
-				<img src={logoUrl} alt="Sweet Life Group of Company" class="h-12 w-36 object-contain" />
-				<span class="hidden border-l border-border pl-3 text-xs font-semibold text-text-muted sm:block">
-					Group of Company
-				</span>
-			</a>
-			<nav aria-label="Main navigation" class="flex items-center gap-3 sm:gap-6">
-				<a href="#water" class="text-sm font-semibold text-text-muted hover:text-primary">Water</a>
-				<a href="#group" class="text-sm font-semibold text-text-muted hover:text-primary">Group info</a>
-				<a
-					href="/login"
-					class="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-on-primary hover:opacity-90"
-				>
-					Staff sign in
-				</a>
-			</nav>
-		</div>
-	</header>
-
-	<main id="main">
+<main id="main">
 		<section class="relative isolate overflow-hidden bg-nav-bg text-white">
 			<div class="absolute inset-0 -z-10 bg-gradient-to-br from-sl-navy via-[#0d4c96] to-sl-water opacity-90"></div>
 			<div class="mx-auto grid max-w-7xl gap-10 px-5 py-16 sm:px-8 sm:py-24 lg:grid-cols-[1.2fr_0.8fr] lg:items-center">
@@ -162,11 +131,3 @@
 			</div>
 		</section>
 	</main>
-
-	<footer class="border-t border-border bg-surface">
-		<div class="mx-auto flex max-w-7xl flex-col gap-2 px-5 py-6 text-xs text-text-muted sm:flex-row sm:items-center sm:justify-between sm:px-8">
-			<p>Sweet Life Group of Company</p>
-			<a href="/login" class="font-semibold text-primary underline">Staff sign in</a>
-		</div>
-	</footer>
-</div>

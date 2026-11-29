@@ -78,7 +78,7 @@
 				}
 				sessionStorage.removeItem('sl_invitation_token');
 			}
-			location.assign('/');
+			location.assign('/dashboard');
 		} catch {
 			error = 'Sign-in could not be completed. Check your connection and try again.';
 		} finally {
@@ -110,7 +110,7 @@
 				step = 'recovery_codes';
 				return;
 			}
-			location.assign('/');
+			location.assign('/dashboard');
 		} catch {
 			error = 'Verification could not be completed. Check your connection and try again.';
 		} finally {
@@ -206,7 +206,7 @@
 						<li>{recoveryCode}</li>
 					{/each}
 				</ul>
-				<button class="min-h-12 w-full rounded-lg bg-primary px-4 font-semibold text-on-primary" onclick={() => location.assign('/')}>
+				<button class="min-h-12 w-full rounded-lg bg-primary px-4 font-semibold text-on-primary" onclick={() => location.assign('/dashboard')}>
 					Continue to workspace
 				</button>
 			{:else if step === 'enroll_mfa' || step === 'verify_mfa'}

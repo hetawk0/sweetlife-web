@@ -198,7 +198,7 @@
 				result.userId === session?.userId &&
 				(result.role !== 'owner' || result.status !== 'active')
 			) {
-				location.assign('/');
+				location.assign('/dashboard');
 				return;
 			}
 			members = members.map((item) => (item.userId === result.userId ? result : item));
@@ -328,12 +328,12 @@
 	<main class="min-h-screen bg-bg font-sans text-text">
 		<header class="border-b border-border bg-surface">
 			<div class="mx-auto flex min-h-16 max-w-7xl items-center justify-between gap-4 px-5 py-3">
-				<a href="/" class="flex items-center gap-3">
+				<a href="/dashboard" class="flex items-center gap-3">
 					<img src={logoUrl} alt="Sweet Life Group of Company" class="h-10 w-24 object-contain" />
 					<span class="hidden text-sm font-bold sm:inline">Team administration</span>
 				</a>
 				<div class="flex items-center gap-4 text-sm">
-					<a href="/" class="font-semibold text-primary hover:underline">Workspace</a>
+					<a href="/dashboard" class="font-semibold text-primary hover:underline">Workspace</a>
 					<a href="/settings" class="text-text-muted hover:text-text">Account settings</a>
 				</div>
 			</div>

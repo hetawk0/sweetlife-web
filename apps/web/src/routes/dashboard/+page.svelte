@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import logoUrl from '../../../../packages/ui-tokens/assets/logo/SweetLife.webp';
-	import { authFetch, currentSessionResponse, problemDetail } from '../lib/auth-api';
+	import logoUrl from '../../../../../packages/ui-tokens/assets/logo/SweetLife.webp';
+	import { authFetch, currentSessionResponse, problemDetail } from '../../lib/auth-api';
 
 	interface WorkspaceSession {
 		fullName: string;
@@ -124,7 +124,7 @@
 				WORKSPACE
 			</p>
 			<a
-				href="/"
+				href="/dashboard"
 				class="flex min-h-10 items-center gap-3 rounded-lg bg-nav-active-bg px-3 text-sm font-semibold shadow-[inset_3px_0_0_var(--sl-sky)] max-md:min-h-9 max-md:px-2 max-md:text-xs"
 				aria-current="page"
 			>

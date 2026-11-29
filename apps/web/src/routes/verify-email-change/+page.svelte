@@ -44,7 +44,7 @@
 
 <main class="grid min-h-screen place-items-center bg-bg px-5 py-10 font-sans text-text">
 	<section class="w-full max-w-md rounded-2xl border border-border bg-surface p-6 text-center shadow-sm sm:p-8">
-		<a href="/about" aria-label="Sweet Life home" class="mx-auto mb-6 block h-16 w-44">
+		<a href="/" aria-label="Sweet Life home" class="mx-auto mb-6 block h-16 w-44">
 			<img src={logoUrl} alt="Sweet Life Group of Company" class="h-full w-full object-contain" />
 		</a>
 		{#if verifying}
