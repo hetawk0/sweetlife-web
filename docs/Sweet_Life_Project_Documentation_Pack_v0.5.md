@@ -747,7 +747,7 @@ The cloud database is PostgreSQL only. The phone keeps a small embedded store pu
 
 ## 06. API Reference (draft)
 
-Routes are versioned under `/api/v1` and return JSON. Authentication/account routes, initial group/company setup and company member administration below are implemented; the remaining business and accounting routes in this draft are planned and must not be presented as working features. Authentication uses short-lived access tokens and rotating refresh tokens in secure, HttpOnly cookies scoped to `/api/v1`, plus a readable CSRF cookie/header for authenticated writes. Invitation and password-reset tokens are stored as hashes in auth tables; their email action payloads are encrypted in the transactional outbox with AES-GCM. Business write routes must use idempotency keys; cursor-based pagination, ISO 8601 UTC timestamps and integer minor-unit money remain API requirements.
+Routes are versioned under `/api/v1` and return JSON. Authentication/account routes, initial group/company setup, company member administration, the starter chart of accounts, and immutable balanced manual journals are implemented. Water production, stock, sales, collections, expenses, and business reporting remain in progress and must not be presented as working features. Authentication uses short-lived access tokens and rotating refresh tokens in secure, HttpOnly cookies scoped to `/api/v1`, plus a readable CSRF cookie/header for authenticated writes. Invitation and password-reset tokens are stored as hashes in auth tables; their email action payloads are encrypted in the transactional outbox with AES-GCM. Business write routes must use idempotency keys; cursor-based pagination, ISO 8601 UTC timestamps and integer minor-unit money remain API requirements.
 
 ### 6.1 Authentication and companies
 
@@ -765,6 +765,8 @@ Routes are versioned under `/api/v1` and return JSON. Authentication/account rou
 | `POST /auth/password-resets`, `POST /auth/password-resets/complete` | Request and complete a single-use email password reset | Implemented |
 | `GET /companies/{companyID}/members`, `PATCH /companies/{companyID}/members/{userID}` | Owner-only, company-scoped member listing, role changes and activation/deactivation; cursor-paginated and audited | Implemented |
 | `GET/POST /companies/{companyID}/invitations`, `DELETE /companies/{companyID}/invitations/{invitationID}` | List pending invitations, send invitations and revoke them; cursor-paginated and audited | Implemented |
+| `GET /companies/{companyID}/accounts` | Read the seeded, company-scoped chart of accounts with cursor pagination | Implemented |
+| `GET /companies/{companyID}/journal-entries`, `POST /companies/{companyID}/journal-entries` | Read posted entries and create immutable, balanced general journals; writes are idempotent and audited | Implemented |
 | `POST /auth/invitations/accept` | Accept an invitation | Implemented |
 | `POST /auth/companies/{companyID}/invitations` | Legacy alias for the company invitation endpoint | Deprecated; retained for compatibility |
 | `GET /me` | Current user, companies, roles, permissions | Planned |
@@ -786,7 +788,7 @@ Set `APP_BASE_URL` to the origin currently serving the application: `http://loca
 | `CRUD /products`, `/price-lists` | Products and prices |
 | `CRUD /customers`, `/suppliers`, `/agents` | Parties |
 | `CRUD /payment-accounts` | Cash, bank, wallet accounts |
-| `CRUD /accounts` | Chart of accounts |
+| `CRUD /accounts` | Editable chart of accounts (starter chart read endpoint implemented; account creation and editing planned) |
 | `CRUD /locations` | Warehouses and locations |
 | `GET/POST /exchange-rates` | USD and LRD rates with effective dates |
 
@@ -811,7 +813,8 @@ Set `APP_BASE_URL` to the origin currently serving the application: `http://loca
 
 | Method and path | Purpose |
 | --- | --- |
-| `POST /journal-entries`, `POST /journal-entries/{id}/reverse` | Manual entries and reversals |
+| `POST /companies/{companyID}/journal-entries` | Immutable manual entries with base-currency balancing, explicit USD/LRD exchange rates, audit records, and idempotent posting (implemented) |
+| `POST /companies/{companyID}/journal-entries/{id}/reversals` | Reverse a posted entry once without editing its original lines; idempotent and audited |
 | `CRUD /invoices`, `POST /invoices/{id}/send` | Invoices (P1 for full feature set) |
 | `POST /period-locks` | Lock or unlock a period |
 | `GET /reports/{name}?from=&to=&filters=` | Profit and loss, balance sheet, trial balance, ledger, ageing, operational reports |

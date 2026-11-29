@@ -10,6 +10,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/hetawk0/sweetlife-web/apps/api/internal/accounting"
 	"github.com/hetawk0/sweetlife-web/apps/api/internal/auth"
 	"github.com/hetawk0/sweetlife-web/apps/api/internal/config"
 	"github.com/hetawk0/sweetlife-web/apps/api/internal/email"
@@ -133,6 +134,19 @@ func Run() error {
 			return err
 		}
 		routes.Companies = companyHandler.Routes()
+		accountingRepository, err := accounting.NewRepository(pool)
+		if err != nil {
+			return err
+		}
+		accountingService, err := accounting.NewService(accountingRepository)
+		if err != nil {
+			return err
+		}
+		accountingHandler, err := accounting.NewHTTPHandler(authHandler, accountingService)
+		if err != nil {
+			return err
+		}
+		routes.Accounting = accountingHandler.Routes()
 	}
 
 	server := &http.Server{

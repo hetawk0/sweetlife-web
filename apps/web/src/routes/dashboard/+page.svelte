@@ -188,7 +188,7 @@
 					</h2>
 					<p class="mb-0 max-w-5xl text-xs text-warning">
 						{businessSetupConfigured
-							? 'Your group, Mineral Water company and reporting currency are saved. Configure accounts and enter verified opening balances before recording business activity.'
+							? 'Your group and Mineral Water company are saved. Review the starter accounts and enter verified opening balances before recording business activity.'
 							: 'Create the company workspace and set its reporting currency and financial year before entering business records.'}
 					</p>
 				</div>
@@ -271,6 +271,11 @@
 								<strong class="text-xs font-semibold">Set up accounts and opening balances</strong>
 								<small class="text-[0.68rem] leading-relaxed text-text-muted">Use verified starting figures before creating financial reports.</small>
 							</div>
+							{#if session.memberships.some((membership) => ['owner', 'accountant'].includes(membership.role))}
+								<a href="/accounting" class="pt-0.5 text-[0.68rem] font-bold text-primary hover:underline">
+									Open
+								</a>
+							{/if}
 						</li>
 						<li class="flex items-start gap-3 border-b border-border px-1 py-3">
 							<span class="grid size-6 shrink-0 place-items-center rounded-full border border-border-input text-xs font-semibold text-text-muted">3</span>

@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: Sweet Life API
   version: 1.0.0
-  description: Versioned API. Identity endpoints listed here are implemented; other business APIs remain planned.
+  description: Versioned API. Identity, business setup, and the starter accounting ledger endpoints listed here are implemented. Water operations remain in progress.
 servers:
   - url: /
 paths:
@@ -734,6 +734,127 @@ paths:
       responses:
         "204": { description: Password changed; existing sessions revoked. }
         "400": { $ref: "#/components/responses/Problem" }
+  /api/v1/companies/{companyID}/accounts:
+    get:
+      operationId: listCompanyAccounts
+      summary: List the active chart of accounts
+      tags: [Accounting]
+      security: [{ accessCookie: [] }]
+      parameters:
+        - $ref: "#/components/parameters/CompanyID"
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+        - { name: cursor, in: query, schema: { type: string, maxLength: 2048 } }
+      responses:
+        "200":
+          description: A company-scoped chart of accounts in stable code order.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AccountPage" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+  /api/v1/companies/{companyID}/journal-entries:
+    get:
+      operationId: listCompanyJournalEntries
+      summary: List posted general journal entries
+      tags: [Accounting]
+      security: [{ accessCookie: [] }]
+      parameters:
+        - $ref: "#/components/parameters/CompanyID"
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+        - { name: cursor, in: query, schema: { type: string, maxLength: 2048 } }
+      responses:
+        "200":
+          description: A company-scoped, cursor-paginated journal list ordered by entry date and ID.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/JournalEntryPage" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+    post:
+      operationId: postCompanyJournalEntry
+      summary: Post a balanced general journal entry
+      description: Posts immutable lines in one database transaction. Debits and credits must balance in the company base currency. Foreign-currency lines require an explicit exchange rate and source. Repeating the same request with the same idempotency key returns the original entry.
+      tags: [Accounting]
+      security: [{ accessCookie: [] }]
+      parameters:
+        - $ref: "#/components/parameters/CompanyID"
+        - $ref: "#/components/parameters/Origin"
+        - $ref: "#/components/parameters/CSRF"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [date, memo, lines]
+              properties:
+                date: { type: string, format: date }
+                memo: { type: string, minLength: 1, maxLength: 500 }
+                lines:
+                  type: array
+                  minItems: 2
+                  maxItems: 100
+                  items: { $ref: "#/components/schemas/JournalLineInput" }
+      responses:
+        "201":
+          description: Journal entry posted. The response includes all posted lines.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/JournalEntry" }
+        "200":
+          description: Idempotent retry; the previously posted journal is returned.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/JournalEntry" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+  /api/v1/companies/{companyID}/journal-entries/{entryID}/reversals:
+    post:
+      operationId: reverseCompanyJournalEntry
+      summary: Reverse a posted journal entry
+      description: Creates a new immutable entry with the original debit and credit sides swapped. The original entry is never changed. Each entry can be reversed once.
+      tags: [Accounting]
+      security: [{ accessCookie: [] }]
+      parameters:
+        - $ref: "#/components/parameters/CompanyID"
+        - { name: entryID, in: path, required: true, schema: { type: string, format: uuid } }
+        - $ref: "#/components/parameters/Origin"
+        - $ref: "#/components/parameters/CSRF"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [date, memo]
+              properties:
+                date: { type: string, format: date }
+                memo: { type: string, minLength: 1, maxLength: 500 }
+      responses:
+        "201":
+          description: Reversal posted.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/JournalEntry" }
+        "200":
+          description: Idempotent retry; the previously posted reversal is returned.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/JournalEntry" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
   /api/v1/companies/{companyID}/members:
     get:
       operationId: listCompanyMembers
@@ -955,6 +1076,11 @@ components:
       required: false
       schema: { type: string }
       description: Required for authenticated writes.
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema: { type: string, minLength: 8, maxLength: 200, pattern: "^[A-Za-z0-9._:-]+$" }
     SessionID:
       name: sessionID
       in: path
@@ -1036,6 +1162,78 @@ components:
         items:
           type: array
           items: { $ref: "#/components/schemas/PendingInvitation" }
+        page: { $ref: "#/components/schemas/PageInfo" }
+    Account:
+      type: object
+      required: [id, code, name, type, normalBalance, isSystem, isActive]
+      properties:
+        id: { type: string, format: uuid }
+        code: { type: string }
+        name: { type: string }
+        type: { type: string, enum: [asset, liability, equity, income, expense] }
+        normalBalance: { type: string, enum: [debit, credit] }
+        parentAccountId: { type: string, format: uuid }
+        isSystem: { type: boolean }
+        isActive: { type: boolean }
+    AccountPage:
+      type: object
+      required: [items, page, baseCurrency]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/Account" }
+        page: { $ref: "#/components/schemas/PageInfo" }
+        baseCurrency: { type: string, enum: [USD, LRD] }
+    JournalLineInput:
+      type: object
+      additionalProperties: false
+      required: [accountId, side, currency, amountMinor]
+      properties:
+        accountId: { type: string, format: uuid }
+        side: { type: string, enum: [debit, credit] }
+        currency: { type: string, enum: [USD, LRD] }
+        amountMinor: { type: integer, format: int64, minimum: 1 }
+        exchangeRate: { type: string, pattern: "^[0-9]{1,10}(\\.[0-9]{1,10})?$" }
+        exchangeRateSource: { type: string, maxLength: 80 }
+        description: { type: string, maxLength: 300 }
+    JournalLine:
+      type: object
+      required: [accountId, lineNumber, currency, amountMinor, exchangeRate, debitMinor, creditMinor]
+      properties:
+        accountId: { type: string, format: uuid }
+        accountCode: { type: string }
+        accountName: { type: string }
+        lineNumber: { type: integer, minimum: 1, maximum: 100 }
+        description: { type: string }
+        currency: { type: string, enum: [USD, LRD] }
+        amountMinor: { type: integer, format: int64 }
+        exchangeRate: { type: string }
+        exchangeRateSource: { type: string }
+        debitMinor: { type: integer, format: int64 }
+        creditMinor: { type: integer, format: int64 }
+    JournalEntry:
+      type: object
+      required: [id, date, memo, sourceType, createdAt, lineCount, debitTotalMinor, creditTotalMinor]
+      properties:
+        id: { type: string, format: uuid }
+        date: { type: string, format: date }
+        memo: { type: string }
+        sourceType: { type: string }
+        reversalOf: { type: string, format: uuid }
+        createdAt: { type: string, format: date-time }
+        lineCount: { type: integer, minimum: 2 }
+        debitTotalMinor: { type: integer, format: int64 }
+        creditTotalMinor: { type: integer, format: int64 }
+        lines:
+          type: array
+          items: { $ref: "#/components/schemas/JournalLine" }
+    JournalEntryPage:
+      type: object
+      required: [items, page]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/JournalEntry" }
         page: { $ref: "#/components/schemas/PageInfo" }
     PageInfo:
       type: object

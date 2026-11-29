@@ -534,6 +534,22 @@ func (handler *HTTPHandler) RequireCompanyPermission(
 	return handler.Authenticate(authz.RequireCompanyPermission(permission, next))
 }
 
+func (handler *HTTPHandler) RequireCompanyMutation(
+	permission authz.Permission,
+	next http.Handler,
+) http.Handler {
+	return handler.RequireCompanyPermission(permission, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !handler.requireSameOrigin(w, r) {
+			return
+		}
+		session, ok := handler.authenticatedSession(w, r)
+		if !ok || !handler.validateCSRF(w, r, session.CSRFTokenHash) {
+			return
+		}
+		next.ServeHTTP(w, r)
+	}))
+}
+
 func (handler *HTTPHandler) RequirePlatformPermission(
 	permission authz.Permission,
 	next http.Handler,

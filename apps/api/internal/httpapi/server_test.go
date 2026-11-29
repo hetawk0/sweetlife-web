@@ -153,6 +153,46 @@ func TestCompanyHandlerReceivesVersionedCompanyPath(t *testing.T) {
 	}
 }
 
+func TestAccountingHandlerTakesPrecedenceOverCompanyFallback(t *testing.T) {
+	t.Parallel()
+
+	companyHandler := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "company fallback", http.StatusNotFound)
+	})
+	accountingHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/companies/test/accounts" &&
+			r.URL.Path != "/api/v1/companies/test/journal-entries/entry/reversals" {
+			t.Errorf("accounting handler path = %q", r.URL.Path)
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	site := website.NewWithFS(fstest.MapFS{
+		"pages/index.html": &fstest.MapFile{Data: []byte("<html>Sweet Life</html>")},
+	})
+	response := httptest.NewRecorder()
+	NewServer(nil, site, APIHandlers{
+		Companies:  companyHandler,
+		Accounting: accountingHandler,
+	}).ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/v1/companies/test/accounts", nil))
+
+	if response.Code != http.StatusNoContent {
+		t.Fatalf("expected accounting handler status %d, got %d", http.StatusNoContent, response.Code)
+	}
+
+	response = httptest.NewRecorder()
+	NewServer(nil, site, APIHandlers{
+		Companies:  companyHandler,
+		Accounting: accountingHandler,
+	}).ServeHTTP(response, httptest.NewRequest(
+		http.MethodPost,
+		"/api/v1/companies/test/journal-entries/entry/reversals",
+		nil,
+	))
+	if response.Code != http.StatusNoContent {
+		t.Fatalf("expected accounting reversal handler status %d, got %d", http.StatusNoContent, response.Code)
+	}
+}
+
 func TestMutationHookRunsOnlyAfterAPIWriteRequests(t *testing.T) {
 	var dispatches int
 	response := &commitTrackingResponseWriter{header: make(http.Header)}

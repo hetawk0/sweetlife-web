@@ -13,7 +13,7 @@
 			platformRole?: string;
 			memberships: Membership[];
 		};
-		active: 'overview' | 'profile' | 'setup';
+		active: 'overview' | 'profile' | 'setup' | 'accounting';
 	}
 
 	let { session, active }: Props = $props();
@@ -26,7 +26,6 @@
 		{ name: 'Money', mark: 'MO', roles: ['owner', 'manager', 'accountant', 'agent'] },
 		{ name: 'Expenses', mark: 'EX', roles: ['owner', 'manager', 'accountant', 'agent'] },
 		{ name: 'Contacts', mark: 'CO', roles: ['owner', 'manager', 'accountant', 'agent'] },
-		{ name: 'Accounting', mark: 'AC', roles: ['owner', 'manager', 'accountant'] },
 		{ name: 'Reports', mark: 'RE', roles: ['owner', 'manager', 'accountant', 'viewer', 'agent'] }
 	];
 
@@ -85,6 +84,19 @@
 				<span class="ml-auto text-[0.62rem] text-nav-text/70 max-md:hidden">Soon</span>
 			</div>
 		{/each}
+		{#if session.memberships.some((membership) => ['owner', 'accountant'].includes(membership.role))}
+			<p class="mb-1 ml-2 mt-5 text-[0.62rem] font-bold tracking-[0.12em] text-nav-text/70 max-md:hidden">
+				ACCOUNTING
+			</p>
+			<a
+				href="/accounting"
+				class={active === 'accounting' ? activeLinkClasses : idleLinkClasses}
+				aria-current={active === 'accounting' ? 'page' : undefined}
+			>
+				<span class="w-6 text-center text-[0.64rem] font-bold" aria-hidden="true">AC</span>
+				<span>Accounting</span>
+			</a>
+		{/if}
 
 		<p class="mb-1 ml-2 mt-5 text-[0.62rem] font-bold tracking-[0.12em] text-nav-text/70 max-md:hidden">
 			ACCOUNT

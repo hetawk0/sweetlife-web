@@ -19,6 +19,7 @@ type Database interface {
 type APIHandlers struct {
 	Auth          http.Handler
 	Companies     http.Handler
+	Accounting    http.Handler
 	AfterMutation func(context.Context) error
 }
 
@@ -39,6 +40,11 @@ func NewServer(database Database, site http.Handler, routes APIHandlers) http.Ha
 	} else {
 		mux.HandleFunc("/api/v1/companies", companiesUnavailable)
 		mux.HandleFunc("/api/v1/companies/", companiesUnavailable)
+	}
+	if routes.Accounting != nil {
+		mux.Handle("/api/v1/companies/{companyID}/accounts", routes.Accounting)
+		mux.Handle("/api/v1/companies/{companyID}/journal-entries", routes.Accounting)
+		mux.Handle("/api/v1/companies/{companyID}/journal-entries/{entryID}/reversals", routes.Accounting)
 	}
 	mux.HandleFunc("/api", apiNotFound)
 	mux.HandleFunc("/api/", apiNotFound)

@@ -36,3 +36,11 @@ func TestMigrationsIncludeBusinessSetup(t *testing.T) {
 		t.Fatalf("expected business setup migration to be embedded: %v", err)
 	}
 }
+
+func TestMigrationsIncludeAccountingLedger(t *testing.T) {
+	t.Parallel()
+
+	if _, err := fs.Stat(Migrations(), "migrations/0010_accounting_ledger.sql"); err != nil {
+		t.Fatalf("expected accounting ledger migration to be embedded: %v", err)
+	}
+}

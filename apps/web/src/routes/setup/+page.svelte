@@ -222,8 +222,14 @@
 							<div><dt class="text-text-muted">Financial year begins</dt><dd class="font-semibold">{new Intl.DateTimeFormat('en', { month: 'long' }).format(new Date(2025, setup.financialYearStartMonth - 1, setup.financialYearStartDay))} {setup.financialYearStartDay}</dd></div>
 						</dl>
 						<p class="mb-0 mt-5 text-sm leading-6 text-text-muted">
-							Your account has the company Owner role. The chart of accounts, opening balances and operational records still need to be set up before financial figures can appear.
+							Your account has the company Owner role. Review the starter accounts and enter verified opening balances before recording daily business activity.
 						</p>
+						<a
+							href="/accounting"
+							class="mt-4 inline-flex min-h-10 items-center rounded-lg bg-primary px-4 text-sm font-semibold text-on-primary"
+						>
+							Review accounts and balances
+						</a>
 					</section>
 				{:else}
 					<section class="rounded-2xl border border-border bg-surface p-5 shadow-sm sm:p-7">
