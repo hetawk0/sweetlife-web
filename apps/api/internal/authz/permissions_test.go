@@ -1,0 +1,44 @@
+package authz
+
+import "testing"
+
+func TestCompanyRolePermissionMatrix(t *testing.T) {
+	tests := []struct {
+		name       string
+		role       CompanyRole
+		permission Permission
+		allowed    bool
+	}{
+		{"owner manages users", RoleOwner, PermissionUsersManage, true},
+		{"manager approves expenses", RoleManager, PermissionExpensesApprove, true},
+		{"manager cannot manage users", RoleManager, PermissionUsersManage, false},
+		{"accountant manages journals", RoleAccountant, PermissionJournalsManage, true},
+		{"accountant cannot issue stock", RoleAccountant, PermissionStockIssue, false},
+		{"warehouse records production", RoleWarehouse, PermissionProductionRecord, true},
+		{"warehouse cannot approve production", RoleWarehouse, PermissionProductionApprove, false},
+		{"agent records own sales", RoleAgent, PermissionSalesRecord, true},
+		{"agent cannot read company reports", RoleAgent, PermissionReportsRead, false},
+		{"viewer reads dashboard", RoleViewer, PermissionDashboardRead, true},
+		{"viewer cannot record expenses", RoleViewer, PermissionExpensesRecord, false},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if allowed := HasCompanyPermission(test.role, test.permission); allowed != test.allowed {
+				t.Fatalf("permission %q for role %q = %t, want %t", test.permission, test.role, allowed, test.allowed)
+			}
+		})
+	}
+}
+
+func TestPlatformSuperAdminIsSeparateFromCompanyRoles(t *testing.T) {
+	if !HasPlatformPermission(PlatformSuperAdmin, PermissionPlatformManage) {
+		t.Fatal("expected superadmin to manage platform settings")
+	}
+	if HasPlatformPermission(PlatformUser, PermissionPlatformManage) {
+		t.Fatal("ordinary platform user must not manage platform settings")
+	}
+	if HasCompanyPermission(CompanyRole(PlatformSuperAdmin), PermissionDashboardRead) {
+		t.Fatal("platform superadmin must not implicitly access company data")
+	}
+}
