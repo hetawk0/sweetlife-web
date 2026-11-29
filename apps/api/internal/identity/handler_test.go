@@ -258,7 +258,8 @@ func TestSystemSecuritySettingsAreSuperAdminControlled(t *testing.T) {
 	}
 	store := &fakeAuthenticatorStore{}
 	sessionStore := &fakeSessionStore{session: Session{
-		ID: "session-1", UserID: "admin-1", PlatformRole: "super_admin", CSRFTokenHash: csrfHash[:],
+		ID: "session-1", UserID: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+		PlatformRole: "super_admin", CSRFTokenHash: csrfHash[:],
 	}}
 	sessions, err := NewSessionManager(sessionStore)
 	if err != nil {
@@ -329,6 +330,68 @@ func TestSystemSecuritySettingsRejectNonSuperAdmin(t *testing.T) {
 	handler.Routes().ServeHTTP(response, request)
 	if response.Code != http.StatusForbidden {
 		t.Fatalf("non-admin security settings status = %d, want %d", response.Code, http.StatusForbidden)
+	}
+}
+
+func TestBusinessSetupRoutesGetAndInitializeWorkspace(t *testing.T) {
+	t.Parallel()
+
+	accessToken, _, err := auth.NewOpaqueToken()
+	if err != nil {
+		t.Fatalf("create access token: %v", err)
+	}
+	csrfToken, csrfHash, err := auth.NewOpaqueToken()
+	if err != nil {
+		t.Fatalf("create CSRF token: %v", err)
+	}
+	sessionStore := &fakeSessionStore{session: Session{
+		ID: "session-1", UserID: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+		PlatformRole: "super_admin", CSRFTokenHash: csrfHash[:],
+	}}
+	sessions, err := NewSessionManager(sessionStore)
+	if err != nil {
+		t.Fatalf("create session manager: %v", err)
+	}
+	authService, err := NewAuthService(&fakeAuthenticatorStore{}, sessions, nil, make([]byte, 32))
+	if err != nil {
+		t.Fatalf("create auth service: %v", err)
+	}
+	handler, err := NewHTTPHandler(authService, sessions, "https://sweetlife.example")
+	if err != nil {
+		t.Fatalf("create auth handler: %v", err)
+	}
+	setupStore := &fakeBusinessSetupStore{}
+	setupService, err := NewBusinessSetupService(setupStore)
+	if err != nil {
+		t.Fatalf("create business setup service: %v", err)
+	}
+	handler.SetBusinessSetupService(setupService)
+
+	request := httptest.NewRequest(http.MethodGet, "/api/v1/auth/system/business-setup", nil)
+	request.AddCookie(&http.Cookie{Name: accessCookieName, Value: accessToken})
+	response := httptest.NewRecorder()
+	handler.Routes().ServeHTTP(response, request)
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"configured":false`) {
+		t.Fatalf("initial setup state = %d / %s", response.Code, response.Body.String())
+	}
+
+	request = httptest.NewRequest(
+		http.MethodPut,
+		"/api/v1/auth/system/business-setup",
+		strings.NewReader(`{"groupName":"Sweet Life Group of Company","companyName":"Sweet Life Mineral Water","baseCurrency":"USD","financialYearStartMonth":1,"financialYearStartDay":1}`),
+	)
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Origin", "https://sweetlife.example")
+	request.Header.Set("X-CSRF-Token", csrfToken)
+	request.AddCookie(&http.Cookie{Name: accessCookieName, Value: accessToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrfToken})
+	response = httptest.NewRecorder()
+	handler.Routes().ServeHTTP(response, request)
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"configured":true`) {
+		t.Fatalf("save business setup = %d / %s", response.Code, response.Body.String())
+	}
+	if setupStore.initCalls != 1 || setupStore.actorID != "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" {
+		t.Fatalf("business setup store calls = %d, actor = %q", setupStore.initCalls, setupStore.actorID)
 	}
 }
 

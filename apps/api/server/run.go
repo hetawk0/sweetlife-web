@@ -118,6 +118,11 @@ func Run() error {
 			return err
 		}
 		authHandler.SetAccountService(accountService)
+		businessSetupService, err := identity.NewBusinessSetupService(repository)
+		if err != nil {
+			return err
+		}
+		authHandler.SetBusinessSetupService(businessSetupService)
 		routes.Auth = authHandler.Routes()
 		memberService, err := identity.NewMemberService(repository)
 		if err != nil {

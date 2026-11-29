@@ -14,6 +14,7 @@
 	let checkingSession = $state(true);
 	let sessionError = $state('');
 	let signingOut = $state(false);
+	let businessSetupConfigured = $state(false);
 
 	onMount(() => {
 		void loadSession();
@@ -32,6 +33,24 @@
 			}
 			const result: { session: WorkspaceSession } = await response.json();
 			session = result.session;
+			if (session.platformRole === 'super_admin') {
+				const setupResponse = await authFetch('/system/business-setup');
+				if (setupResponse.ok) {
+					const setupResult: unknown = await setupResponse.json();
+					if (
+						typeof setupResult === 'object' &&
+						setupResult !== null &&
+						'configured' in setupResult &&
+						typeof setupResult.configured === 'boolean'
+					) {
+						businessSetupConfigured = setupResult.configured;
+					} else {
+						sessionError = 'Business setup status could not be read. Try reloading the workspace.';
+					}
+				} else {
+					sessionError = await problemDetail(setupResponse);
+				}
+			}
 			sessionStorage.removeItem('sl_invitation_token');
 		} catch {
 			sessionError = 'Could not load your workspace session. Check your connection and try again.';
@@ -164,15 +183,27 @@
 					aria-hidden="true">!</div
 				>
 				<div class="min-w-0 flex-1">
-					<h2 id="setup-title" class="mb-0.5 text-sm font-bold">Business data setup is next</h2>
+					<h2 id="setup-title" class="mb-0.5 text-sm font-bold">
+						{businessSetupConfigured ? 'Organization setup complete' : 'Set up your business workspace'}
+					</h2>
 					<p class="mb-0 max-w-5xl text-xs text-warning">
-						Operational records are not yet available. No financial or inventory figures are shown
-						until the corresponding business modules are implemented and connected.
+						{businessSetupConfigured
+							? 'Your group, Mineral Water company and reporting currency are saved. Configure accounts and enter verified opening balances before recording business activity.'
+							: 'Create the company workspace and set its reporting currency and financial year before entering business records.'}
 					</p>
 				</div>
-				<span class="rounded-full bg-[#f9dfb5] px-2.5 py-1 text-[0.68rem] font-bold text-warning">
-					Setup pending
-				</span>
+				{#if session.platformRole === 'super_admin'}
+					<a
+						href="/setup"
+						class="shrink-0 rounded-lg bg-[#f9dfb5] px-3 py-2 text-xs font-bold text-warning hover:underline"
+					>
+						{businessSetupConfigured ? 'View setup' : 'Start setup'}
+					</a>
+				{:else}
+					<span class="rounded-full bg-[#f9dfb5] px-2.5 py-1 text-[0.68rem] font-bold text-warning">
+						Awaiting setup
+					</span>
+				{/if}
 			</section>
 
 			<section class="mb-5 grid grid-cols-4 gap-4 max-xl:grid-cols-2 max-sm:gap-2.5" aria-label="Dashboard data status">
@@ -218,23 +249,27 @@
 							<p class="mb-0 text-xs text-text-muted">Build the essentials in a safe order.</p>
 						</div>
 						<span class="rounded-full bg-surface-tint px-2 py-1 text-[0.6rem] font-bold tracking-wider text-sl-navy">
-							STEP 1 OF 4
+							{businessSetupConfigured ? 'ORGANIZATION READY' : 'SETUP INCOMPLETE'}
 						</span>
 					</div>
 					<ol class="m-0 grid list-none gap-1 p-0">
 						<li class="flex items-start gap-3 border-b border-border px-1 py-3">
 							<span class="grid size-6 shrink-0 place-items-center rounded-full bg-primary text-xs font-bold text-on-primary">1</span>
 							<div class="grid flex-1 gap-0.5">
-								<strong class="text-xs font-semibold">Complete workspace setup</strong>
-								<small class="text-[0.68rem] leading-relaxed text-text-muted">Configure the group, companies, and opening balances before recording operations.</small>
+								<strong class="text-xs font-semibold">Set up your business workspace</strong>
+								<small class="text-[0.68rem] leading-relaxed text-text-muted">Save the group, Mineral Water company, reporting currency and financial year.</small>
 							</div>
-							<span class="pt-0.5 text-[0.68rem] font-bold text-primary">Next</span>
+							{#if session.platformRole === 'super_admin'}
+								<a href="/setup" class="pt-0.5 text-[0.68rem] font-bold text-primary hover:underline">
+									{businessSetupConfigured ? 'Review' : 'Start'}
+								</a>
+							{/if}
 						</li>
 						<li class="flex items-start gap-3 border-b border-border px-1 py-3">
 							<span class="grid size-6 shrink-0 place-items-center rounded-full border border-border-input text-xs font-semibold text-text-muted">2</span>
 							<div class="grid flex-1 gap-0.5">
-								<strong class="text-xs font-semibold">Set up your companies</strong>
-								<small class="text-[0.68rem] leading-relaxed text-text-muted">Configure the group, Mineral Water business and company settings.</small>
+								<strong class="text-xs font-semibold">Set up accounts and opening balances</strong>
+								<small class="text-[0.68rem] leading-relaxed text-text-muted">Use verified starting figures before creating financial reports.</small>
 							</div>
 						</li>
 						<li class="flex items-start gap-3 border-b border-border px-1 py-3">
@@ -290,7 +325,7 @@
 
 			<footer class="mt-5 flex justify-between gap-4 text-[0.65rem] text-text-muted max-sm:flex-col max-sm:gap-1">
 				<span>Sweet Life Group of Company</span>
-				<span>Development workspace · Data will appear when setup is complete</span>
+				<span>Business figures appear after verified company records are entered</span>
 			</footer>
 		</div>
 	</main>

@@ -469,6 +469,81 @@ paths:
         "400": { $ref: "#/components/responses/Problem" }
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
+  /api/v1/auth/system/business-setup:
+    get:
+      operationId: getSystemBusinessSetup
+      summary: Read the initial group and company setup
+      tags: [Identity]
+      security: [{ accessCookie: [] }]
+      responses:
+        "200":
+          description: The initial business setup state.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [configured]
+                properties:
+                  configured: { type: boolean }
+                  setup:
+                    type: object
+                    properties:
+                      groupId: { type: string, format: uuid }
+                      groupName: { type: string }
+                      companyId: { type: string, format: uuid }
+                      companyName: { type: string }
+                      baseCurrency: { type: string, enum: [USD, LRD] }
+                      financialYearStartMonth: { type: integer, minimum: 1, maximum: 12 }
+                      financialYearStartDay: { type: integer, minimum: 1, maximum: 31 }
+                      timeZone: { type: string }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+    put:
+      operationId: initializeSystemBusinessSetup
+      summary: Create the initial group and Mineral Water company
+      tags: [Identity]
+      security: [{ accessCookie: [] }]
+      parameters:
+        - $ref: "#/components/parameters/Origin"
+        - $ref: "#/components/parameters/CSRF"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [groupName, companyName, baseCurrency, financialYearStartMonth, financialYearStartDay]
+              properties:
+                groupName: { type: string, minLength: 1, maxLength: 160 }
+                companyName: { type: string, minLength: 1, maxLength: 160 }
+                baseCurrency: { type: string, enum: [USD, LRD] }
+                financialYearStartMonth: { type: integer, minimum: 1, maximum: 12 }
+                financialYearStartDay: { type: integer, minimum: 1, maximum: 31 }
+      responses:
+        "200":
+          description: Setup saved or an identical retry returned the existing setup.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [configured, setup]
+                properties:
+                  configured: { type: boolean, const: true }
+                  setup:
+                    type: object
+                    properties:
+                      groupId: { type: string, format: uuid }
+                      groupName: { type: string }
+                      companyId: { type: string, format: uuid }
+                      companyName: { type: string }
+                      baseCurrency: { type: string, enum: [USD, LRD] }
+                      financialYearStartMonth: { type: integer, minimum: 1, maximum: 12 }
+                      financialYearStartDay: { type: integer, minimum: 1, maximum: 31 }
+                      timeZone: { type: string }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
   /api/v1/auth/mfa/options:
     get:
       operationId: getMfaChallengeOptions

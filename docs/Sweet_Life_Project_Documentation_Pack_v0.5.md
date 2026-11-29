@@ -747,7 +747,7 @@ The cloud database is PostgreSQL only. The phone keeps a small embedded store pu
 
 ## 06. API Reference (draft)
 
-Routes are versioned under `/api/v1` and return JSON. Authentication/account routes and company member administration below are implemented; the remaining company, business and accounting routes in this draft are planned and must not be presented as working features. Authentication uses short-lived access tokens and rotating refresh tokens in secure, HttpOnly cookies scoped to `/api/v1`, plus a readable CSRF cookie/header for authenticated writes. Invitation and password-reset tokens are stored as hashes in auth tables; their email action payloads are encrypted in the transactional outbox with AES-GCM. Business write routes must use idempotency keys; cursor-based pagination, ISO 8601 UTC timestamps and integer minor-unit money remain API requirements.
+Routes are versioned under `/api/v1` and return JSON. Authentication/account routes, initial group/company setup and company member administration below are implemented; the remaining business and accounting routes in this draft are planned and must not be presented as working features. Authentication uses short-lived access tokens and rotating refresh tokens in secure, HttpOnly cookies scoped to `/api/v1`, plus a readable CSRF cookie/header for authenticated writes. Invitation and password-reset tokens are stored as hashes in auth tables; their email action payloads are encrypted in the transactional outbox with AES-GCM. Business write routes must use idempotency keys; cursor-based pagination, ISO 8601 UTC timestamps and integer minor-unit money remain API requirements.
 
 ### 6.1 Authentication and companies
 
@@ -759,6 +759,7 @@ Routes are versioned under `/api/v1` and return JSON. Authentication/account rou
 | `POST /auth/email-changes`, `POST /auth/email-changes/verify` | Reauthenticate, verify a one-time email-change link, notify the old address, and revoke sessions | Implemented when EKDSend and auth rate limiting are configured |
 | `POST /auth/email-verifications`, `POST /auth/email-verifications/code`, `POST /auth/email-verifications/verify` | Verify the current email with a one-time link or six-digit code before using it as a Super Admin sign-in backup | Implemented when EKDSend and authentication keys are configured |
 | `GET /auth/system/security-settings`, `PATCH /auth/system/security-settings` | Read or update the system-wide MFA requirement; Super Admin only, disabled by default | Implemented |
+| `GET /auth/system/business-setup`, `PUT /auth/system/business-setup` | Read or initialize the group and first Mineral Water company; the initiating Super Admin receives an explicit Owner membership | Implemented |
 | `POST /auth/mfa/enrollments`, `POST /auth/mfa/enrollments/confirm`, `GET /auth/mfa/options`, `POST /auth/mfa/email-codes`, `POST /auth/mfa/email-codes/verify`, `POST /auth/mfa/challenges` | MFA enrollment and verification when the system-wide policy is enabled | Implemented |
 | `GET/POST /auth/google`, `GET /auth/google_oauth2/callback` | Google OIDC sign-in and invitation-bound account creation | Implemented when Google credentials are configured |
 | `POST /auth/password-resets`, `POST /auth/password-resets/complete` | Request and complete a single-use email password reset | Implemented |

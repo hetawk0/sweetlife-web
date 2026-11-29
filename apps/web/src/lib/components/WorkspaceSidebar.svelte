@@ -10,9 +10,10 @@
 	interface Props {
 		session: {
 			fullName: string;
+			platformRole?: string;
 			memberships: Membership[];
 		};
-		active: 'overview' | 'profile';
+		active: 'overview' | 'profile' | 'setup';
 	}
 
 	let { session, active }: Props = $props();
@@ -94,6 +95,16 @@
 				<span>Team administration</span>
 			</a>
 		{/if}
+		{#if session.platformRole === 'super_admin'}
+			<a
+				href="/setup"
+				class={active === 'setup' ? activeLinkClasses : idleLinkClasses}
+				aria-current={active === 'setup' ? 'page' : undefined}
+			>
+				<span class="w-6 text-center text-[0.64rem] font-bold" aria-hidden="true">BS</span>
+				<span>Business setup</span>
+			</a>
+		{/if}
 		<a
 			href="/settings"
 			class={active === 'profile' ? activeLinkClasses : idleLinkClasses}
@@ -106,6 +117,6 @@
 
 	<div class="mt-auto flex items-center gap-2 border-t border-white/15 pt-4 text-xs text-nav-text/80 max-md:hidden">
 		<span class="size-2 rounded-full bg-warning" aria-hidden="true"></span>
-		<span>Workspace setup in progress</span>
+		<span>Sweet Life business workspace</span>
 	</div>
 </aside>

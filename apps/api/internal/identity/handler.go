@@ -37,6 +37,7 @@ type HTTPHandler struct {
 	secure      bool
 	googleOAuth *auth.GoogleOAuth
 	accounts    *AccountService
+	setup       *BusinessSetupService
 }
 
 func NewHTTPHandler(
@@ -70,6 +71,10 @@ func (handler *HTTPHandler) SetAccountService(accounts *AccountService) {
 	handler.accounts = accounts
 }
 
+func (handler *HTTPHandler) SetBusinessSetupService(setup *BusinessSetupService) {
+	handler.setup = setup
+}
+
 func (handler *HTTPHandler) Routes() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /google", handler.beginGoogleOAuth)
@@ -86,6 +91,8 @@ func (handler *HTTPHandler) Routes() http.Handler {
 	mux.HandleFunc("POST /email-verifications/verify", handler.completeEmailVerification)
 	mux.HandleFunc("GET /system/security-settings", handler.getSystemSecuritySettings)
 	mux.HandleFunc("PATCH /system/security-settings", handler.updateSystemSecuritySettings)
+	mux.HandleFunc("GET /system/business-setup", handler.getBusinessSetup)
+	mux.HandleFunc("PUT /system/business-setup", handler.initializeBusinessSetup)
 	mux.HandleFunc("POST /password-resets", handler.requestPasswordReset)
 	mux.HandleFunc("POST /password-resets/complete", handler.completePasswordReset)
 	mux.HandleFunc("POST /sessions", handler.createSession)
@@ -1025,6 +1032,8 @@ func (handler *HTTPHandler) writeError(w http.ResponseWriter, r *http.Request, e
 		httpapi.WriteProblem(w, r, http.StatusServiceUnavailable, "Service Unavailable", "Transactional email is not configured.")
 	case errors.Is(err, ErrAccountUnavailable):
 		httpapi.WriteProblem(w, r, http.StatusServiceUnavailable, "Service Unavailable", "Account management is not available.")
+	case errors.Is(err, ErrBusinessSetupUnavailable):
+		httpapi.WriteProblem(w, r, http.StatusServiceUnavailable, "Service Unavailable", "Business setup is not available.")
 	case errors.Is(err, ErrRateLimitUnavailable):
 		httpapi.WriteProblem(w, r, http.StatusServiceUnavailable, "Service Unavailable", "Authentication is not ready.")
 	case errors.Is(err, ErrRateLimited):
@@ -1039,6 +1048,8 @@ func (handler *HTTPHandler) writeError(w http.ResponseWriter, r *http.Request, e
 		httpapi.WriteProblem(w, r, http.StatusBadRequest, "Bad Request", "The account details are invalid.")
 	case errors.Is(err, ErrInvalidMemberRequest):
 		httpapi.WriteProblem(w, r, http.StatusBadRequest, "Bad Request", "The company member request is invalid.")
+	case errors.Is(err, ErrInvalidBusinessSetup):
+		httpapi.WriteProblem(w, r, http.StatusBadRequest, "Bad Request", "The business setup details are invalid.")
 	case errors.Is(err, ErrPasswordReused):
 		httpapi.WriteProblem(w, r, http.StatusBadRequest, "Bad Request", "Choose a new password different from your current password.")
 	case errors.Is(err, ErrInvitationRequired):
@@ -1048,7 +1059,7 @@ func (handler *HTTPHandler) writeError(w http.ResponseWriter, r *http.Request, e
 	case errors.Is(err, ErrEmailAlreadyVerified):
 		httpapi.WriteProblem(w, r, http.StatusConflict, "Conflict", "This email address is already verified.")
 	case errors.Is(err, ErrAccountExists), errors.Is(err, ErrInvitationExists),
-		errors.Is(err, ErrGoogleIdentityLinked):
+		errors.Is(err, ErrGoogleIdentityLinked), errors.Is(err, ErrBusinessSetupExists):
 		httpapi.WriteProblem(w, r, http.StatusConflict, "Conflict", "The account or invitation conflicts with an existing record.")
 	default:
 		slog.Error("identity request failed", "request_id", r.Header.Get("X-Request-ID"), "error", err)
