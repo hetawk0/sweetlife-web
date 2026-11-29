@@ -45,7 +45,7 @@ The owner is in China and the staff and agents are in Liberia. The owner needs a
 
 The product is designed as a **multi-company platform** from the start, matching how the business is organised: **Sweet Life Group of Companies** is the parent, with **Sweet Life Mineral Water** and **Sweet Life Cargo** as separate companies, each with its own books, stock, users and accent colour, under one group logo and one group view. That also keeps the door open for other businesses to use the bookkeeping core later without a redesign.
 
-**Cargo and public-company context supplied by the owner (2026-11-29):** Sweet Life Cargo promotes sea and air shipping from China to Liberia and Ghana, with company locations stated as China, Monrovia and Accra. The supplied copy describes affordable rates, careful handling, reliable delivery, tracking and customer support. Treat these as company-provided marketing claims, not verified application capabilities; confirm exact locations, contact details, service coverage, schedules, pricing and tracking milestones before publishing operational promises. The supplied Facebook artwork is a read-only reference and must not be edited or treated as a source for unverified phone numbers.
+**Cargo and public-company context supplied by the owner (2026-11-29):** Sweet Life Cargo offers sea and air shipping from China to Liberia and Ghana; the owner lists locations in China, Monrovia and Accra. The owner's marketing copy mentions affordable rates, careful handling, reliable delivery, tracking and customer support. These are not verified service-level commitments or application capabilities. Confirm locations, contact details, route availability, schedules, prices and tracking milestones with the owner before publishing operational promises. Treat the supplied Facebook artwork as a read-only reference; do not infer phone numbers from it.
 
 **MVP scope confirmed by the owner (2026-11-29):** prioritize bookkeeping and day-to-day operations for Sweet Life Mineral Water. Keep the Group and Cargo in brief informational context only; do not expand the MVP into broad group administration or cargo operations. Cargo remains a separately scoped later phase.
 
@@ -751,6 +751,8 @@ Routes are versioned under `/api/v1` and return JSON. Authentication/account rou
 | --- | --- | --- |
 | `POST /auth/sessions`, `POST /auth/tokens`, `POST /auth/logout` | Password sign-in, rotating refresh and sign-out | Implemented |
 | `GET /auth/session`, `GET /auth/sessions`, `DELETE /auth/sessions/{sessionID}` | Current session and device-session control | Implemented |
+| `PATCH /auth/profile`, `PUT /auth/password` | Update the current user's name and password; password changes reauthenticate, revoke other sessions and enqueue a security notice | Implemented |
+| `POST /auth/email-changes`, `POST /auth/email-changes/verify` | Reauthenticate, verify a one-time email-change link, notify the old address, and revoke sessions | Implemented when EKDSend and auth rate limiting are configured |
 | `POST /auth/mfa/enrollments`, `POST /auth/mfa/enrollments/confirm`, `POST /auth/mfa/challenges` | Required MFA enrollment and login challenges | Implemented |
 | `GET/POST /auth/google`, `GET /auth/google_oauth2/callback` | Google OIDC sign-in and invitation-bound account creation | Implemented when Google credentials are configured |
 | `POST /auth/password-resets`, `POST /auth/password-resets/complete` | Request and complete a single-use email password reset | Implemented |

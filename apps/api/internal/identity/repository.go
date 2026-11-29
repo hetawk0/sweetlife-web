@@ -537,18 +537,35 @@ func (repo *Repository) CompletePasswordReset(
 
 	var userID string
 	err = tx.QueryRow(ctx, `
-		SELECT t.user_id::text
-		FROM password_reset_tokens t
-		JOIN users u ON u.id = t.user_id
-		WHERE t.token_hash = $1 AND t.consumed_at IS NULL
-		  AND t.expires_at > now() AND u.is_active AND u.email IS NOT NULL
-		FOR UPDATE OF t, u
+		SELECT user_id::text FROM password_reset_tokens WHERE token_hash = $1
 	`, tokenHash).Scan(&userID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return User{}, ErrResetTokenInvalid
 	}
 	if err != nil {
 		return User{}, fmt.Errorf("validate password reset token: %w", err)
+	}
+	err = tx.QueryRow(ctx, `
+		SELECT id::text FROM users
+		WHERE id = $1 AND is_active AND email IS NOT NULL
+		FOR UPDATE
+	`, userID).Scan(&userID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return User{}, ErrResetTokenInvalid
+	}
+	if err != nil {
+		return User{}, fmt.Errorf("lock password reset account: %w", err)
+	}
+	err = tx.QueryRow(ctx, `
+		SELECT user_id::text FROM password_reset_tokens
+		WHERE token_hash = $1 AND user_id = $2 AND consumed_at IS NULL AND expires_at > now()
+		FOR UPDATE
+	`, tokenHash, userID).Scan(&userID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return User{}, ErrResetTokenInvalid
+	}
+	if err != nil {
+		return User{}, fmt.Errorf("lock password reset token: %w", err)
 	}
 
 	var user User
@@ -575,6 +592,18 @@ func (repo *Repository) CompletePasswordReset(
 		WHERE user_id = $1 AND revoked_at IS NULL
 	`, userID); err != nil {
 		return User{}, fmt.Errorf("revoke sessions after password reset: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `
+		UPDATE password_reset_tokens SET consumed_at = COALESCE(consumed_at, now())
+		WHERE user_id = $1 AND consumed_at IS NULL
+	`, userID); err != nil {
+		return User{}, fmt.Errorf("invalidate other password reset tokens: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `
+		UPDATE auth_challenges SET consumed_at = COALESCE(consumed_at, now())
+		WHERE user_id = $1 AND consumed_at IS NULL
+	`, userID); err != nil {
+		return User{}, fmt.Errorf("invalidate authentication challenges after password reset: %w", err)
 	}
 	metadata, err := json.Marshal(map[string]string{
 		"name":  user.FullName,

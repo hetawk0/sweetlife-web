@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import logoUrl from '../../../../packages/ui-tokens/assets/logo/SweetLife.webp';
-	import { authFetch, problemDetail } from '../lib/auth-api';
+	import { authFetch, currentSessionResponse, problemDetail } from '../lib/auth-api';
 
 	interface WorkspaceSession {
 		fullName: string;
@@ -19,8 +19,7 @@
 		{ name: 'Expenses', mark: 'EX', roles: ['owner', 'manager', 'accountant', 'agent'] },
 		{ name: 'Contacts', mark: 'CO', roles: ['owner', 'manager', 'accountant', 'agent'] },
 		{ name: 'Accounting', mark: 'AC', roles: ['owner', 'manager', 'accountant'] },
-		{ name: 'Reports', mark: 'RE', roles: ['owner', 'manager', 'accountant', 'viewer', 'agent'] },
-		{ name: 'Settings', mark: 'SE', roles: ['owner', 'manager'] }
+		{ name: 'Reports', mark: 'RE', roles: ['owner', 'manager', 'accountant', 'viewer', 'agent'] }
 	];
 	let session = $state<WorkspaceSession | null>(null);
 	let checkingSession = $state(true);
@@ -33,11 +32,7 @@
 
 	async function loadSession() {
 		try {
-			let response = await authFetch('/session');
-			if (response.status === 401) {
-				const refreshed = await authFetch('/tokens', { method: 'POST' });
-				if (refreshed.ok) response = await authFetch('/session');
-			}
+			const response = await currentSessionResponse();
 			if (response.status === 401) {
 				location.replace('/login');
 				return;
@@ -154,6 +149,16 @@
 					<span class="ml-auto text-[0.62rem] text-nav-text/70 max-md:hidden">Soon</span>
 				</div>
 			{/each}
+			<p class="mb-1 ml-2 mt-5 text-[0.62rem] font-bold tracking-[0.12em] text-nav-text/70 max-md:hidden">
+				ACCOUNT
+			</p>
+			<a
+				href="/settings"
+				class="flex min-h-10 items-center gap-3 rounded-lg px-3 text-sm text-nav-text/80 hover:bg-nav-active-bg hover:text-nav-text max-md:min-h-9 max-md:px-2 max-md:text-xs"
+			>
+				<span class="w-6 text-center text-[0.64rem] font-bold" aria-hidden="true">AC</span>
+				<span>Profile &amp; security</span>
+			</a>
 		</nav>
 
 		<div
@@ -179,14 +184,27 @@
 				>
 					Workspace setup
 				</span>
-				<span class="max-w-40 truncate text-xs text-text-muted max-sm:hidden">{session.fullName}</span>
-				<button
-					class="rounded-lg border border-border px-3 py-1.5 text-xs font-semibold text-text hover:bg-surface-tint disabled:opacity-60"
-					disabled={signingOut}
-					onclick={() => void signOut()}
-				>
-					{signingOut ? 'Signing out…' : 'Sign out'}
-				</button>
+				<details class="relative">
+					<summary
+						class="flex min-h-9 cursor-pointer list-none items-center gap-2 rounded-lg border border-border px-3 text-xs font-semibold text-text hover:bg-surface-tint [&::-webkit-details-marker]:hidden"
+					>
+						<span class="max-w-36 truncate max-sm:max-w-24">{session.fullName}</span>
+						<span aria-hidden="true">⌄</span>
+					</summary>
+					<div class="absolute right-0 top-full z-20 mt-2 grid w-64 gap-2 rounded-xl border border-border bg-surface p-3 shadow-xl">
+						<p class="mb-1 break-all text-xs text-text-muted">{session.email}</p>
+						<a href="/settings" class="rounded-lg px-3 py-2 text-sm font-semibold hover:bg-surface-tint">
+							Account settings
+						</a>
+						<button
+							class="rounded-lg border border-border px-3 py-2 text-left text-sm font-semibold text-text hover:bg-surface-tint disabled:opacity-60"
+							disabled={signingOut}
+							onclick={() => void signOut()}
+						>
+							{signingOut ? 'Signing out…' : 'Sign out'}
+						</button>
+					</div>
+				</details>
 			</div>
 		</header>
 

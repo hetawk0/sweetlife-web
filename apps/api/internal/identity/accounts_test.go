@@ -3,10 +3,12 @@ package identity
 import (
 	"context"
 	"encoding/json"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/enochdongbo/sweetlife-web/apps/api/internal/auth"
 	"github.com/enochdongbo/sweetlife-web/apps/api/internal/email"
 	"github.com/enochdongbo/sweetlife-web/apps/api/internal/notifications"
 )
@@ -22,6 +24,20 @@ type fakeAccountStore struct {
 	resetIdempotency      string
 	completedHash         []byte
 	passwordHash          string
+	profileName           string
+	changedPasswordHash   string
+	passwordChangeSession string
+	passwordChangeEmail   string
+	passwordChangePayload []byte
+	passwordChangeKey     string
+	emailChangeHash       []byte
+	emailChangeOldEmail   string
+	emailChangeNewEmail   string
+	emailChangePayload    []byte
+	emailChangeKey        string
+	emailOldNoticePayload []byte
+	emailOldNoticeKey     string
+	completedEmailHash    []byte
 	resetExpiry           time.Time
 	acceptResult          AcceptedInvitation
 	err                   error
@@ -85,6 +101,52 @@ func (store *fakeAccountStore) CompletePasswordReset(
 	return User{}, store.err
 }
 
+func (store *fakeAccountStore) UpdateProfile(_ context.Context, _, fullName string) error {
+	store.profileName = fullName
+	return store.err
+}
+
+func (store *fakeAccountStore) ChangePassword(
+	_ context.Context,
+	_, _, passwordHash, sessionID, recipient string,
+	payload []byte,
+	idempotencyKey string,
+) error {
+	store.changedPasswordHash = passwordHash
+	store.passwordChangeSession = sessionID
+	store.passwordChangeEmail = recipient
+	store.passwordChangePayload = append([]byte(nil), payload...)
+	store.passwordChangeKey = idempotencyKey
+	return store.err
+}
+
+func (store *fakeAccountStore) CreateEmailChange(
+	_ context.Context,
+	_, oldEmail, newEmail string,
+	tokenHash []byte,
+	_ time.Time,
+	verificationPayload []byte,
+	verificationKey string,
+	oldNoticePayload []byte,
+	oldNoticeKey string,
+) error {
+	store.emailChangeHash = append([]byte(nil), tokenHash...)
+	store.emailChangeOldEmail = oldEmail
+	store.emailChangeNewEmail = newEmail
+	store.emailChangePayload = append([]byte(nil), verificationPayload...)
+	store.emailChangeKey = verificationKey
+	store.emailOldNoticePayload = append([]byte(nil), oldNoticePayload...)
+	store.emailOldNoticeKey = oldNoticeKey
+	return store.err
+}
+
+func (store *fakeAccountStore) CompleteEmailChange(
+	_ context.Context, tokenHash []byte,
+) error {
+	store.completedEmailHash = append([]byte(nil), tokenHash...)
+	return store.err
+}
+
 func newTestAccountService(
 	t *testing.T,
 	store *fakeAccountStore,
@@ -111,6 +173,199 @@ func newTestAccountService(
 		t.Fatalf("create account service: %v", err)
 	}
 	return service, payloadCipher
+}
+
+func newProfileTestAccountService(
+	t *testing.T,
+	store *fakeAccountStore,
+	user User,
+) (*AccountService, *notifications.PayloadCipher) {
+	t.Helper()
+	authStore := &fakeAuthenticatorStore{userByID: user, rateAllowed: true}
+	sessions, err := NewSessionManager(&fakeSessionStore{})
+	if err != nil {
+		t.Fatalf("create session manager: %v", err)
+	}
+	authService, err := NewAuthService(authStore, sessions, nil, make([]byte, 32))
+	if err != nil {
+		t.Fatalf("create auth service: %v", err)
+	}
+	payloadCipher, err := notifications.NewPayloadCipher(make([]byte, 32))
+	if err != nil {
+		t.Fatalf("create notification payload cipher: %v", err)
+	}
+	service, err := NewAccountService(
+		store, authService, true, payloadCipher, "https://sweetlife.example",
+	)
+	if err != nil {
+		t.Fatalf("create account service: %v", err)
+	}
+	return service, payloadCipher
+}
+
+func TestUpdateProfileTrimsAndValidatesName(t *testing.T) {
+	t.Parallel()
+
+	store := &fakeAccountStore{}
+	service, _ := newProfileTestAccountService(t, store, User{ID: "user-1"})
+	if err := service.UpdateProfile(context.Background(), "user-1", "  Ada Lovelace  "); err != nil {
+		t.Fatalf("update profile: %v", err)
+	}
+	if store.profileName != "Ada Lovelace" {
+		t.Fatalf("stored profile name = %q", store.profileName)
+	}
+	if err := service.UpdateProfile(context.Background(), "user-1", "   "); err != ErrInvalidAccount {
+		t.Fatalf("empty profile name error = %v, want invalid account", err)
+	}
+}
+
+func TestChangePasswordVerifiesAndStoresSecurityNotice(t *testing.T) {
+	t.Parallel()
+
+	oldHash, err := auth.HashPassword("old secure password phrase")
+	if err != nil {
+		t.Fatalf("hash old test password: %v", err)
+	}
+	store := &fakeAccountStore{}
+	service, payloadCipher := newProfileTestAccountService(t, store, User{
+		ID: "user-1", FullName: "Ada Lovelace", Email: "ada@example.test",
+		PasswordHash: oldHash, IsActive: true,
+	})
+	if err := service.ChangePassword(
+		context.Background(), "user-1", "old secure password phrase",
+		"new secure password phrase", "session-current", "127.0.0.1:1234",
+	); err != nil {
+		t.Fatalf("change account password: %v", err)
+	}
+	valid, err := auth.VerifyPassword("new secure password phrase", store.changedPasswordHash)
+	if err != nil || !valid {
+		t.Fatalf("new password hash verification = %t, err=%v", valid, err)
+	}
+	if store.passwordChangeSession != "session-current" || store.passwordChangeEmail != "ada@example.test" ||
+		!strings.HasPrefix(store.passwordChangeKey, "password-change:") {
+		t.Fatal("password change did not preserve the current session and queue a security notice")
+	}
+	plaintext, err := payloadCipher.Open(store.passwordChangePayload, notifications.PayloadContext{
+		Category: "account_security", TemplateKey: "security_notice",
+		RecipientEmail: "ada@example.test", IdempotencyKey: store.passwordChangeKey,
+	})
+	if err != nil {
+		t.Fatalf("decrypt password change notice: %v", err)
+	}
+	if strings.Contains(string(plaintext), "old secure password phrase") ||
+		strings.Contains(string(plaintext), "new secure password phrase") {
+		t.Fatal("security notice must not contain account passwords")
+	}
+}
+
+func TestChangePasswordRejectsIncorrectCurrentPassword(t *testing.T) {
+	t.Parallel()
+
+	oldHash, err := auth.HashPassword("old secure password phrase")
+	if err != nil {
+		t.Fatalf("hash old test password: %v", err)
+	}
+	store := &fakeAccountStore{}
+	service, _ := newProfileTestAccountService(t, store, User{
+		ID: "user-1", PasswordHash: oldHash, IsActive: true,
+	})
+	if err := service.ChangePassword(
+		context.Background(), "user-1", "incorrect password phrase",
+		"new secure password phrase", "session-current", "127.0.0.1:1234",
+	); err != ErrInvalidCredentials {
+		t.Fatalf("wrong current password error = %v", err)
+	}
+	if store.changedPasswordHash != "" {
+		t.Fatal("password must not be changed after incorrect reauthentication")
+	}
+}
+
+func TestChangePasswordRejectsReusingCurrentPassword(t *testing.T) {
+	t.Parallel()
+
+	oldHash, err := auth.HashPassword("old secure password phrase")
+	if err != nil {
+		t.Fatalf("hash old test password: %v", err)
+	}
+	store := &fakeAccountStore{}
+	service, _ := newProfileTestAccountService(t, store, User{
+		ID: "user-1", PasswordHash: oldHash, IsActive: true,
+	})
+	if err := service.ChangePassword(
+		context.Background(), "user-1", "old secure password phrase",
+		"old secure password phrase", "session-current", "127.0.0.1:1234",
+	); err != ErrPasswordReused {
+		t.Fatalf("reused password error = %v, want password reuse", err)
+	}
+	if store.changedPasswordHash != "" {
+		t.Fatal("password must not be persisted when it matches the current password")
+	}
+}
+
+func TestEmailChangeUsesOneTimeTokenAndEncryptedNotifications(t *testing.T) {
+	t.Parallel()
+
+	oldHash, err := auth.HashPassword("old secure password phrase")
+	if err != nil {
+		t.Fatalf("hash test password: %v", err)
+	}
+	store := &fakeAccountStore{}
+	service, payloadCipher := newProfileTestAccountService(t, store, User{
+		ID: "user-1", FullName: "Ada Lovelace", Email: "ada@example.test",
+		PasswordHash: oldHash, IsActive: true,
+	})
+	if err := service.RequestEmailChange(
+		context.Background(), "user-1", "old secure password phrase",
+		"New.Address@example.test", "127.0.0.1:1234",
+	); err != nil {
+		t.Fatalf("request email change: %v", err)
+	}
+	if len(store.emailChangeHash) != 32 || store.emailChangeNewEmail != "new.address@example.test" ||
+		store.emailChangeOldEmail != "ada@example.test" ||
+		!strings.HasPrefix(store.emailChangeKey, "email-change-verify:") ||
+		!strings.HasPrefix(store.emailOldNoticeKey, "email-change-notice:") {
+		t.Fatal("email change was not stored with normalized address, token hash and notice keys")
+	}
+	verificationPlaintext, err := payloadCipher.Open(store.emailChangePayload, notifications.PayloadContext{
+		Category: "account_security", TemplateKey: "email_change_verification",
+		RecipientEmail: "new.address@example.test", IdempotencyKey: store.emailChangeKey,
+	})
+	if err != nil {
+		t.Fatalf("decrypt email verification payload: %v", err)
+	}
+	var verificationData email.TemplateData
+	if err := json.Unmarshal(verificationPlaintext, &verificationData); err != nil {
+		t.Fatalf("decode email verification payload: %v", err)
+	}
+	verificationURL, err := url.Parse(verificationData.ActionURL)
+	if err != nil {
+		t.Fatalf("parse email verification URL: %v", err)
+	}
+	token := strings.TrimPrefix(verificationURL.Fragment, "token=")
+	if verificationURL.Path != "/verify-email-change" || verificationURL.Query().Has("token") || token == "" {
+		t.Fatalf("email verification URL = %q", verificationData.ActionURL)
+	}
+	if strings.Contains(string(store.emailChangePayload), token) {
+		t.Fatal("encrypted verification payload must not contain the plaintext token")
+	}
+	oldNoticePlaintext, err := payloadCipher.Open(store.emailOldNoticePayload, notifications.PayloadContext{
+		Category: "account_security", TemplateKey: "security_notice",
+		RecipientEmail: "ada@example.test", IdempotencyKey: store.emailOldNoticeKey,
+	})
+	if err != nil {
+		t.Fatalf("decrypt old email security notice: %v", err)
+	}
+	if !strings.Contains(string(oldNoticePlaintext), "new.address@example.test") {
+		t.Fatal("old email security notice must identify the requested new address")
+	}
+	if err := service.CompleteEmailChange(
+		context.Background(), token, "127.0.0.1:1234",
+	); err != nil {
+		t.Fatalf("complete email change: %v", err)
+	}
+	if string(store.completedEmailHash) != string(store.emailChangeHash) {
+		t.Fatal("email verification must consume the stored token hash")
+	}
 }
 
 func TestCreateInvitationStoresOnlyHashAndEncryptedEmail(t *testing.T) {

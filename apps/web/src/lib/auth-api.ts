@@ -1,3 +1,12 @@
+export async function currentSessionResponse(): Promise<Response> {
+	let response = await authFetch('/session');
+	if (response.status === 401) {
+		const refreshed = await authFetch('/tokens', { method: 'POST' });
+		if (refreshed.ok) response = await authFetch('/session');
+	}
+	return response;
+}
+
 export async function authFetch(path: string, init: RequestInit = {}): Promise<Response> {
 	const headers = new Headers(init.headers);
 	const method = (init.method ?? 'GET').toUpperCase();

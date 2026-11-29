@@ -9,6 +9,7 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/enochdongbo/sweetlife-web/apps/api/internal/auth"
@@ -76,6 +77,10 @@ func (handler *HTTPHandler) Routes() http.Handler {
 	mux.HandleFunc("GET /google_oauth2/callback", handler.completeGoogleOAuth)
 	mux.HandleFunc("POST /companies/{companyID}/invitations", handler.createInvitation)
 	mux.HandleFunc("POST /invitations/accept", handler.acceptInvitation)
+	mux.HandleFunc("PATCH /profile", handler.updateProfile)
+	mux.HandleFunc("PUT /password", handler.changePassword)
+	mux.HandleFunc("POST /email-changes", handler.requestEmailChange)
+	mux.HandleFunc("POST /email-changes/verify", handler.completeEmailChange)
 	mux.HandleFunc("POST /password-resets", handler.requestPasswordReset)
 	mux.HandleFunc("POST /password-resets/complete", handler.completePasswordReset)
 	mux.HandleFunc("POST /sessions", handler.createSession)
@@ -155,6 +160,119 @@ func (handler *HTTPHandler) acceptInvitation(w http.ResponseWriter, r *http.Requ
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	httpapi.WriteJSON(w, http.StatusOK, map[string]bool{"accountCreated": result.Created})
+}
+
+func (handler *HTTPHandler) updateProfile(w http.ResponseWriter, r *http.Request) {
+	if !handler.requireSameOrigin(w, r) {
+		return
+	}
+	session, ok := handler.authenticatedSession(w, r)
+	if !ok || !handler.validateCSRF(w, r, session.CSRFTokenHash) {
+		return
+	}
+	var body struct {
+		FullName string `json:"fullName"`
+	}
+	if !decodeBody(w, r, &body) {
+		return
+	}
+	if handler.accounts == nil {
+		handler.writeError(w, r, ErrAccountUnavailable)
+		return
+	}
+	fullName := strings.TrimSpace(body.FullName)
+	if err := handler.accounts.UpdateProfile(r.Context(), session.UserID, fullName); err != nil {
+		handler.writeError(w, r, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	httpapi.WriteJSON(w, http.StatusOK, map[string]any{
+		"profile": map[string]string{"fullName": fullName},
+	})
+}
+
+func (handler *HTTPHandler) changePassword(w http.ResponseWriter, r *http.Request) {
+	if !handler.requireSameOrigin(w, r) {
+		return
+	}
+	session, ok := handler.authenticatedSession(w, r)
+	if !ok || !handler.validateCSRF(w, r, session.CSRFTokenHash) {
+		return
+	}
+	var body struct {
+		CurrentPassword string `json:"currentPassword"`
+		NewPassword     string `json:"newPassword"`
+	}
+	if !decodeBody(w, r, &body) {
+		return
+	}
+	if handler.accounts == nil {
+		handler.writeError(w, r, ErrAccountUnavailable)
+		return
+	}
+	if err := handler.accounts.ChangePassword(
+		r.Context(), session.UserID, body.CurrentPassword, body.NewPassword, session.ID, r.RemoteAddr,
+	); err != nil {
+		handler.writeError(w, r, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (handler *HTTPHandler) requestEmailChange(w http.ResponseWriter, r *http.Request) {
+	if !handler.requireSameOrigin(w, r) {
+		return
+	}
+	session, ok := handler.authenticatedSession(w, r)
+	if !ok || !handler.validateCSRF(w, r, session.CSRFTokenHash) {
+		return
+	}
+	var body struct {
+		CurrentPassword string `json:"currentPassword"`
+		NewEmail        string `json:"newEmail"`
+	}
+	if !decodeBody(w, r, &body) {
+		return
+	}
+	if handler.accounts == nil {
+		handler.writeError(w, r, ErrAccountUnavailable)
+		return
+	}
+	if err := handler.accounts.RequestEmailChange(
+		r.Context(), session.UserID, body.CurrentPassword, body.NewEmail, r.RemoteAddr,
+	); err != nil {
+		handler.writeError(w, r, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	httpapi.WriteJSON(w, http.StatusAccepted, map[string]string{
+		"message": "A verification link has been sent to the new email address.",
+	})
+}
+
+func (handler *HTTPHandler) completeEmailChange(w http.ResponseWriter, r *http.Request) {
+	if !handler.requireSameOrigin(w, r) {
+		return
+	}
+	var body struct {
+		Token string `json:"token"`
+	}
+	if !decodeBody(w, r, &body) {
+		return
+	}
+	if handler.accounts == nil {
+		handler.writeError(w, r, ErrAccountUnavailable)
+		return
+	}
+	if err := handler.accounts.CompleteEmailChange(r.Context(), body.Token, r.RemoteAddr); err != nil {
+		handler.writeError(w, r, err)
+		return
+	}
+	handler.clearSessionCookies(w)
+	handler.clearChallengeCookie(w)
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (handler *HTTPHandler) requestPasswordReset(w http.ResponseWriter, r *http.Request) {
@@ -699,15 +817,20 @@ func (handler *HTTPHandler) writeError(w http.ResponseWriter, r *http.Request, e
 		httpapi.WriteProblem(w, r, http.StatusServiceUnavailable, "Service Unavailable", "Multi-factor authentication is not configured.")
 	case errors.Is(err, ErrEmailUnavailable):
 		httpapi.WriteProblem(w, r, http.StatusServiceUnavailable, "Service Unavailable", "Transactional email is not configured.")
+	case errors.Is(err, ErrAccountUnavailable):
+		httpapi.WriteProblem(w, r, http.StatusServiceUnavailable, "Service Unavailable", "Account management is not available.")
 	case errors.Is(err, ErrRateLimitUnavailable):
 		httpapi.WriteProblem(w, r, http.StatusServiceUnavailable, "Service Unavailable", "Authentication is not ready.")
 	case errors.Is(err, ErrRateLimited):
 		w.Header().Set("Retry-After", "900")
-		httpapi.WriteProblem(w, r, http.StatusTooManyRequests, "Too Many Requests", "Too many sign-in attempts. Try again later.")
-	case errors.Is(err, ErrInvitationInvalid), errors.Is(err, ErrResetTokenInvalid):
+		httpapi.WriteProblem(w, r, http.StatusTooManyRequests, "Too Many Requests", "Too many account security attempts. Try again later.")
+	case errors.Is(err, ErrInvitationInvalid), errors.Is(err, ErrResetTokenInvalid),
+		errors.Is(err, ErrEmailChangeInvalid):
 		httpapi.WriteProblem(w, r, http.StatusBadRequest, "Bad Request", "The link is invalid or has expired.")
 	case errors.Is(err, ErrInvalidAccount):
 		httpapi.WriteProblem(w, r, http.StatusBadRequest, "Bad Request", "The account details are invalid.")
+	case errors.Is(err, ErrPasswordReused):
+		httpapi.WriteProblem(w, r, http.StatusBadRequest, "Bad Request", "Choose a new password different from your current password.")
 	case errors.Is(err, ErrInvitationRequired):
 		httpapi.WriteProblem(w, r, http.StatusForbidden, "Forbidden", "A valid company invitation is required to create an account.")
 	case errors.Is(err, ErrAccountExists), errors.Is(err, ErrInvitationExists), errors.Is(err, ErrGoogleIdentityLinked):

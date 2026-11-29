@@ -121,6 +121,127 @@ paths:
                 properties:
                   session: { $ref: "#/components/schemas/Session" }
         "401": { $ref: "#/components/responses/Problem" }
+  /api/v1/auth/profile:
+    patch:
+      operationId: updateCurrentProfile
+      summary: Update the current user's display name
+      tags: [Identity]
+      security: [{ accessCookie: [] }]
+      parameters:
+        - $ref: "#/components/parameters/Origin"
+        - $ref: "#/components/parameters/CSRF"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [fullName]
+              properties:
+                fullName: { type: string, minLength: 1, maxLength: 160 }
+      responses:
+        "200":
+          description: The profile was updated and audited.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [profile]
+                properties:
+                  profile:
+                    type: object
+                    required: [fullName]
+                    properties:
+                      fullName: { type: string }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+  /api/v1/auth/password:
+    put:
+      operationId: changeCurrentPassword
+      summary: Change the current user's password
+      tags: [Identity]
+      security: [{ accessCookie: [] }]
+      parameters:
+        - $ref: "#/components/parameters/Origin"
+        - $ref: "#/components/parameters/CSRF"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [currentPassword, newPassword]
+              properties:
+                currentPassword: { type: string, minLength: 1, maxLength: 128 }
+                newPassword: { type: string, minLength: 15, maxLength: 128 }
+      responses:
+        "204": { description: Password changed; other sessions were revoked. }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+  /api/v1/auth/email-changes:
+    post:
+      operationId: requestEmailChange
+      summary: Request a verified change to the current user's email address
+      tags: [Identity]
+      security: [{ accessCookie: [] }]
+      parameters:
+        - $ref: "#/components/parameters/Origin"
+        - $ref: "#/components/parameters/CSRF"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [currentPassword, newEmail]
+              properties:
+                currentPassword: { type: string, minLength: 1, maxLength: 128 }
+                newEmail: { type: string, format: email, maxLength: 320 }
+      responses:
+        "202":
+          description: A verification email was queued to the new address.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [message]
+                properties:
+                  message: { type: string }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+  /api/v1/auth/email-changes/verify:
+    post:
+      operationId: verifyEmailChange
+      summary: Verify and apply an email change using its single-use token
+      tags: [Identity]
+      parameters:
+        - $ref: "#/components/parameters/Origin"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [token]
+              properties:
+                token: { type: string, minLength: 1, maxLength: 256 }
+      responses:
+        "204": { description: Email verified; all current sessions were revoked. }
+        "400": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
   /api/v1/auth/sessions/{sessionID}:
     delete:
       operationId: revokeSession

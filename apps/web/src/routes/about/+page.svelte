@@ -2,6 +2,16 @@
 	import logoUrl from '../../../../../packages/ui-tokens/assets/logo/SweetLife.webp';
 
 	const routes = ['China to Liberia', 'China to Ghana'];
+	const cargoModes = [
+		{
+			title: 'Sea shipping',
+			detail: 'Sea freight from China to Liberia and Ghana. Ask Sweet Life Cargo to confirm availability, schedules and rates.'
+		},
+		{
+			title: 'Air shipping',
+			detail: 'Air freight from China to Liberia and Ghana. Ask Sweet Life Cargo to confirm availability, schedules and rates.'
+		}
+	];
 	const services = [
 		{
 			title: 'Production and stock',
@@ -132,10 +142,18 @@
 				<div class="rounded-xl border border-border bg-bg p-5">
 					<p class="mb-2 text-sm font-bold text-text">Sweet Life Cargo</p>
 					<p class="mb-3 text-sm leading-6 text-text-muted">
-						Company-provided information describes sea and air shipping from China to Liberia and Ghana.
-						Confirm current service availability, prices and schedules directly with the company.
+						Sweet Life Cargo ships goods by sea and air from China to Liberia and Ghana. Contact the team
+						to confirm route availability, current rates and schedules before booking.
 					</p>
-					<ul class="flex flex-wrap gap-2 text-xs font-semibold text-text-muted" aria-label="Company-listed shipping routes">
+					<div class="mb-3 grid gap-2 sm:grid-cols-2" aria-label="Informational Cargo services">
+						{#each cargoModes as mode}
+							<div class="rounded-lg border border-border bg-surface p-3">
+								<p class="mb-1 text-sm font-semibold text-text">{mode.title}</p>
+								<p class="m-0 text-xs leading-5 text-text-muted">{mode.detail}</p>
+							</div>
+						{/each}
+					</div>
+					<ul class="flex flex-wrap gap-2 text-xs font-semibold text-text-muted" aria-label="Cargo routes">
 						{#each routes as route}
 							<li class="rounded-full border border-border bg-surface px-3 py-1.5">{route}</li>
 						{/each}

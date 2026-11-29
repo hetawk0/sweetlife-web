@@ -28,6 +28,10 @@ type AccountStore interface {
 	AcceptInvitation(context.Context, []byte, string, string, string) (AcceptedInvitation, error)
 	CreatePasswordReset(context.Context, string, []byte, time.Time, []byte, string) error
 	CompletePasswordReset(context.Context, []byte, string) (User, error)
+	UpdateProfile(context.Context, string, string) error
+	ChangePassword(context.Context, string, string, string, string, string, []byte, string) error
+	CreateEmailChange(context.Context, string, string, string, []byte, time.Time, []byte, string, []byte, string) error
+	CompleteEmailChange(context.Context, []byte) error
 }
 
 type AccountService struct {

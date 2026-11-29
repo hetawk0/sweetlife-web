@@ -92,6 +92,61 @@ func TestPostgresSessionRotationAndRateLimiting(t *testing.T) {
 		t.Fatalf("unexpected membership: %#v", resolved.Memberships[0])
 	}
 
+	if err := repository.UpdateProfile(ctx, userID, "Updated Test Owner"); err != nil {
+		t.Fatalf("update test account profile: %v", err)
+	}
+	updatedUser, err := repository.FindUserByID(ctx, userID)
+	if err != nil || updatedUser.FullName != "Updated Test Owner" {
+		t.Fatalf("updated account profile = %#v, err=%v", updatedUser, err)
+	}
+	otherCredentials, err := manager.Create(ctx, userID, "other integration device", "test agent", true)
+	if err != nil {
+		t.Fatalf("create second database session: %v", err)
+	}
+	oldPasswordHash, err := auth.HashPassword("old integration password phrase")
+	if err != nil {
+		t.Fatalf("hash old integration password: %v", err)
+	}
+	newPasswordHash, err := auth.HashPassword("new integration password phrase")
+	if err != nil {
+		t.Fatalf("hash new integration password: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE users SET password_hash = $2 WHERE id = $1`, userID, oldPasswordHash); err != nil {
+		t.Fatalf("set integration password: %v", err)
+	}
+	_, pendingResetHash, err := auth.NewOpaqueToken()
+	if err != nil {
+		t.Fatalf("create pending password reset token: %v", err)
+	}
+	if err := repository.CreatePasswordReset(
+		ctx, userID, pendingResetHash[:], time.Now().Add(30*time.Minute),
+		[]byte("encrypted pending password reset payload"), "integration-pending-reset:"+uuid.NewString(),
+	); err != nil {
+		t.Fatalf("create pending password reset: %v", err)
+	}
+	pendingChallengeHash := createPendingAuthChallenge(t, ctx, pool, userID)
+	if err := repository.ChangePassword(
+		ctx, userID, oldPasswordHash, newPasswordHash, credentials.Session.ID, "", nil, "",
+	); err != nil {
+		t.Fatalf("change integration password: %v", err)
+	}
+	if _, err := manager.Resolve(ctx, credentials.AccessToken); err != nil {
+		t.Fatalf("password change revoked the current session: %v", err)
+	}
+	if _, err := manager.Resolve(ctx, otherCredentials.AccessToken); !errors.Is(err, ErrUnauthenticated) {
+		t.Fatalf("password change did not revoke the other session: %v", err)
+	}
+	changedUser, err := repository.FindUserByID(ctx, userID)
+	if err != nil || changedUser.PasswordHash != newPasswordHash {
+		t.Fatalf("changed account password = %#v, err=%v", changedUser, err)
+	}
+	if _, err := repository.CompletePasswordReset(
+		ctx, pendingResetHash[:], "stale-reset-password-hash",
+	); !errors.Is(err, ErrResetTokenInvalid) {
+		t.Fatalf("password change did not invalidate reset token: %v", err)
+	}
+	assertAuthChallengeConsumed(t, ctx, pool, pendingChallengeHash)
+
 	if _, err := manager.RefreshCSRFHash(ctx, credentials.RefreshToken); err != nil {
 		t.Fatalf("validate refresh token: %v", err)
 	}
@@ -138,9 +193,9 @@ func TestPostgresSessionRotationAndRateLimiting(t *testing.T) {
 	}
 
 	googleIdentity := auth.GoogleIdentity{
-		Subject: "google-" + uuid.NewString(),
-		Email:   "owner-" + userID + "@example.test",
-		Name:    "Test Owner",
+		Subject:       "google-" + uuid.NewString(),
+		Email:         "owner-" + userID + "@example.test",
+		Name:          "Test Owner",
 		EmailVerified: true,
 	}
 	if err := repository.LinkGoogleIdentity(ctx, userID, googleIdentity); err != nil {
@@ -175,18 +230,117 @@ func TestPostgresSessionRotationAndRateLimiting(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create password reset token: %v", err)
 	}
+	_, otherResetHash, err := auth.NewOpaqueToken()
+	if err != nil {
+		t.Fatalf("create second password reset token: %v", err)
+	}
 	if err := repository.CreatePasswordReset(
 		ctx, userID, resetHash[:], time.Now().Add(30*time.Minute),
 		[]byte("encrypted password reset payload"), "integration-password-reset:"+uuid.NewString(),
 	); err != nil {
 		t.Fatalf("create password reset and outbox record: %v", err)
 	}
+	if err := repository.CreatePasswordReset(
+		ctx, userID, otherResetHash[:], time.Now().Add(30*time.Minute),
+		[]byte("encrypted second password reset payload"), "integration-second-reset:"+uuid.NewString(),
+	); err != nil {
+		t.Fatalf("create second password reset: %v", err)
+	}
+	resetChallengeHash := createPendingAuthChallenge(t, ctx, pool, userID)
 	resetUser, err := repository.CompletePasswordReset(ctx, resetHash[:], "replacement-test-password-hash")
 	if err != nil || resetUser.ID != userID || resetUser.PasswordHash != "replacement-test-password-hash" {
 		t.Fatalf("complete password reset: user=%#v err=%v", resetUser, err)
 	}
+	if _, err := repository.CompletePasswordReset(
+		ctx, otherResetHash[:], "stale-reset-password-hash",
+	); !errors.Is(err, ErrResetTokenInvalid) {
+		t.Fatalf("password reset did not invalidate other reset token: %v", err)
+	}
+	assertAuthChallengeConsumed(t, ctx, pool, resetChallengeHash)
+	emailChangeSession, err := manager.Create(ctx, userID, "email change test", "test agent", true)
+	if err != nil {
+		t.Fatalf("create email change test session: %v", err)
+	}
+	_, emailChangeHash, err := auth.NewOpaqueToken()
+	if err != nil {
+		t.Fatalf("create email change token: %v", err)
+	}
+	newEmail := "updated-" + userID + "@example.test"
+	if err := repository.CreateEmailChange(
+		ctx, userID, "owner-"+userID+"@example.test", newEmail, emailChangeHash[:],
+		time.Now().Add(30*time.Minute), []byte("encrypted verification payload"),
+		"integration-email-change:"+uuid.NewString(),
+		[]byte("encrypted old-address notice"), "integration-email-notice:"+uuid.NewString(),
+	); err != nil {
+		t.Fatalf("create email change request: %v", err)
+	}
+	_, emailResetHash, err := auth.NewOpaqueToken()
+	if err != nil {
+		t.Fatalf("create pending password reset before email change: %v", err)
+	}
+	if err := repository.CreatePasswordReset(
+		ctx, userID, emailResetHash[:], time.Now().Add(30*time.Minute),
+		[]byte("encrypted email-change password reset payload"), "integration-email-reset:"+uuid.NewString(),
+	); err != nil {
+		t.Fatalf("create pending password reset before email change: %v", err)
+	}
+	emailChangeChallengeHash := createPendingAuthChallenge(t, ctx, pool, userID)
+	if err := repository.CompleteEmailChange(ctx, emailChangeHash[:]); err != nil {
+		t.Fatalf("complete email change request: %v", err)
+	}
+	changedEmailUser, err := repository.FindUserByEmail(ctx, newEmail)
+	if err != nil || changedEmailUser.ID != userID {
+		t.Fatalf("find user at verified new email: user=%#v err=%v", changedEmailUser, err)
+	}
+	if _, err := manager.Resolve(ctx, emailChangeSession.AccessToken); !errors.Is(err, ErrUnauthenticated) {
+		t.Fatalf("email change did not revoke the current session: %v", err)
+	}
+	if _, err := repository.CompletePasswordReset(
+		ctx, emailResetHash[:], "stale-reset-password-hash",
+	); !errors.Is(err, ErrResetTokenInvalid) {
+		t.Fatalf("email change did not invalidate password reset token: %v", err)
+	}
+	assertAuthChallengeConsumed(t, ctx, pool, emailChangeChallengeHash)
 	if invitation.ID == "" {
 		t.Fatal("repository did not return the created invitation")
+	}
+}
+
+func createPendingAuthChallenge(
+	t *testing.T,
+	ctx context.Context,
+	pool *pgxpool.Pool,
+	userID string,
+) []byte {
+	t.Helper()
+	_, tokenHash, err := auth.NewOpaqueToken()
+	if err != nil {
+		t.Fatalf("create pending authentication challenge: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO auth_challenges (token_hash, user_id, purpose, expires_at)
+		VALUES ($1, $2, 'mfa_login', now() + interval '10 minutes')
+	`, tokenHash[:], userID); err != nil {
+		t.Fatalf("insert pending authentication challenge: %v", err)
+	}
+	return append([]byte(nil), tokenHash[:]...)
+}
+
+func assertAuthChallengeConsumed(
+	t *testing.T,
+	ctx context.Context,
+	pool *pgxpool.Pool,
+	tokenHash []byte,
+) {
+	t.Helper()
+	var consumed bool
+	if err := pool.QueryRow(ctx, `
+		SELECT consumed_at IS NOT NULL FROM auth_challenges WHERE token_hash = $1
+	`, tokenHash).Scan(&consumed); err != nil {
+		t.Fatalf("read authentication challenge: %v", err)
+	}
+	if !consumed {
+		t.Fatal("credential change did not invalidate the authentication challenge")
 	}
 }
 

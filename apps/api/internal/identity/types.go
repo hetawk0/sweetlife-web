@@ -17,6 +17,9 @@ var (
 	ErrResetTokenInvalid    = errors.New("password reset token is invalid or expired")
 	ErrGoogleIdentityLinked = errors.New("Google identity is already linked")
 	ErrInvitationRequired   = errors.New("a valid company invitation is required")
+	ErrAccountUnavailable   = errors.New("account management is unavailable")
+	ErrPasswordReused       = errors.New("new password matches the current password")
+	ErrEmailChangeInvalid   = errors.New("email change link is invalid or expired")
 )
 
 type User struct {

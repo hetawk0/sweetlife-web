@@ -46,3 +46,22 @@ func TestRenderTemplateRejectsUnknownTemplate(t *testing.T) {
 		t.Fatal("expected unknown email template to be rejected")
 	}
 }
+
+func TestEmailChangeVerificationTemplateValidatesAndEscapesData(t *testing.T) {
+	t.Parallel()
+
+	message, err := RenderTemplate(
+		"email_change_verification",
+		"user@example.test",
+		TemplateData{
+			Name:      "<script>unsafe</script>",
+			ActionURL: "https://sweetlife.example/verify-email-change#token=opaque",
+		},
+	)
+	if err != nil {
+		t.Fatalf("render email verification template: %v", err)
+	}
+	if strings.Contains(message.HTML, "<script>") || !strings.Contains(message.Text, "token=opaque") {
+		t.Fatalf("email verification template output was not safely rendered: %s", message.HTML)
+	}
+}

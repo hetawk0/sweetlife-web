@@ -1,0 +1,404 @@
+<script lang="ts">
+	import { onMount } from 'svelte';
+	import logoUrl from '../../../../../packages/ui-tokens/assets/logo/SweetLife.webp';
+	import { authFetch, currentSessionResponse, problemDetail } from '../../lib/auth-api';
+
+	interface ProfileSession {
+		fullName: string;
+		email: string;
+	}
+
+	let session = $state<ProfileSession | null>(null);
+	let fullName = $state('');
+	let newEmail = $state('');
+	let emailCurrentPassword = $state('');
+	let currentPassword = $state('');
+	let newPassword = $state('');
+	let confirmPassword = $state('');
+	let checkingSession = $state(true);
+	let loadError = $state('');
+	let profileError = $state('');
+	let profileNotice = $state('');
+	let passwordError = $state('');
+	let passwordNotice = $state('');
+	let emailError = $state('');
+	let emailNotice = $state('');
+	let savingProfile = $state(false);
+	let requestingEmailChange = $state(false);
+	let changingPassword = $state(false);
+
+	onMount(() => {
+		void loadSession();
+	});
+
+	async function loadSession() {
+		loadError = '';
+		try {
+			const response = await currentSessionResponse();
+			if (response.status === 401) {
+				location.replace('/login');
+				return;
+			}
+			if (!response.ok) {
+				loadError = await problemDetail(response);
+				return;
+			}
+			const result: unknown = await response.json();
+			if (!isProfileSessionResponse(result)) {
+				loadError = 'Your account details could not be read. Try again.';
+				return;
+			}
+			session = result.session;
+			fullName = result.session.fullName;
+		} catch {
+			loadError = 'Could not load your account settings. Check your connection and try again.';
+		} finally {
+			checkingSession = false;
+		}
+	}
+
+	async function saveProfile() {
+		profileError = '';
+		profileNotice = '';
+		const name = fullName.trim();
+		if (!name || [...name].length > 160) {
+			profileError = 'Enter a name between 1 and 160 characters.';
+			return;
+		}
+		savingProfile = true;
+		try {
+			const response = await authFetch('/profile', {
+				method: 'PATCH',
+				body: JSON.stringify({ fullName: name })
+			});
+			if (!response.ok) {
+				profileError = await problemDetail(response);
+				return;
+			}
+			if (session) session = { ...session, fullName: name };
+			fullName = name;
+			profileNotice = 'Your name has been updated.';
+		} catch {
+			profileError = 'Your name could not be updated. Check your connection and try again.';
+		} finally {
+			savingProfile = false;
+		}
+	}
+
+	async function changePassword() {
+		passwordError = '';
+		passwordNotice = '';
+		const length = [...newPassword].length;
+		if (length < 15 || length > 128) {
+			passwordError = 'Your new password must be between 15 and 128 characters.';
+			return;
+		}
+		if (newPassword !== confirmPassword) {
+			passwordError = 'The new password and confirmation do not match.';
+			return;
+		}
+		changingPassword = true;
+		try {
+			const response = await authFetch('/password', {
+				method: 'PUT',
+				body: JSON.stringify({ currentPassword, newPassword })
+			});
+			if (!response.ok) {
+				passwordError = await problemDetail(response);
+				return;
+			}
+			currentPassword = '';
+			newPassword = '';
+			confirmPassword = '';
+			passwordNotice = 'Password changed. Other active sessions have been signed out.';
+		} catch {
+			passwordError = 'Your password could not be changed. Check your connection and try again.';
+		} finally {
+			changingPassword = false;
+		}
+	}
+
+	async function requestEmailChange() {
+		emailError = '';
+		emailNotice = '';
+		if (!newEmail.trim() || !emailCurrentPassword) {
+			emailError = 'Enter the new email address and your current password.';
+			return;
+		}
+		requestingEmailChange = true;
+		try {
+			const response = await authFetch('/email-changes', {
+				method: 'POST',
+				body: JSON.stringify({
+					currentPassword: emailCurrentPassword,
+					newEmail: newEmail.trim()
+				})
+			});
+			if (!response.ok) {
+				emailError = await problemDetail(response);
+				return;
+			}
+			newEmail = '';
+			emailCurrentPassword = '';
+			emailNotice = 'Check the new email address for a verification link. Your current address remains active until you verify.';
+		} catch {
+			emailError = 'The verification request could not be sent. Check your connection and try again.';
+		} finally {
+			requestingEmailChange = false;
+		}
+	}
+
+	function isProfileSessionResponse(value: unknown): value is { session: ProfileSession } {
+		if (typeof value !== 'object' || value === null || !('session' in value)) return false;
+		const candidate = value.session;
+		return (
+			typeof candidate === 'object' &&
+			candidate !== null &&
+			'fullName' in candidate &&
+			typeof candidate.fullName === 'string' &&
+			'email' in candidate &&
+			typeof candidate.email === 'string'
+		);
+	}
+</script>
+
+<svelte:head>
+	<title>Account settings | Sweet Life</title>
+	<meta name="robots" content="noindex,nofollow" />
+</svelte:head>
+
+{#if checkingSession}
+	<main class="grid min-h-screen place-items-center bg-bg px-5 font-sans text-text">
+		<p class="text-sm text-text-muted" role="status">Checking your secure session…</p>
+	</main>
+{:else if loadError && !session}
+	<main class="grid min-h-screen place-items-center bg-bg px-5 font-sans text-text">
+		<section class="max-w-md rounded-xl border border-border bg-surface p-6 text-center">
+			<h1 class="mb-2 text-xl font-bold">Account settings unavailable</h1>
+			<p class="mb-5 text-sm text-text-muted" role="alert">{loadError}</p>
+			<button
+				class="rounded-lg bg-primary px-4 py-2 font-semibold text-on-primary"
+				onclick={() => void loadSession()}
+			>
+				Try again
+			</button>
+		</section>
+	</main>
+{:else if session}
+	<div class="min-h-screen bg-bg font-sans text-text">
+		<header class="border-b border-border bg-surface">
+			<div class="mx-auto flex max-w-5xl items-center justify-between gap-4 px-5 py-4 sm:px-8">
+				<a href="/" aria-label="Sweet Life overview" class="block h-12 w-36">
+					<img src={logoUrl} alt="Sweet Life Group of Company" class="h-full w-full object-contain" />
+				</a>
+				<a href="/" class="text-sm font-semibold text-primary underline underline-offset-4">
+					Back to overview
+				</a>
+			</div>
+		</header>
+
+		<main class="mx-auto max-w-3xl px-5 py-8 sm:px-8 sm:py-12">
+			<p class="mb-2 text-xs font-bold tracking-[0.14em] text-sl-leaf-deep">YOUR ACCOUNT</p>
+			<h1 class="mb-2 text-3xl font-bold tracking-tight">Profile &amp; security</h1>
+			<p class="mb-8 text-sm leading-6 text-text-muted">
+				Manage your personal details and keep your sign-in secure.
+			</p>
+
+			<section class="mb-6 rounded-2xl border border-border bg-surface p-5 shadow-sm sm:p-7">
+				<h2 class="mb-1 text-lg font-bold">Profile</h2>
+				<p class="mb-5 text-sm text-text-muted">Your name is shown to teammates and in account notices.</p>
+				{#if profileError}
+					<p class="mb-4 rounded-lg border border-danger/30 bg-danger-bg p-3 text-sm text-danger" role="alert">
+						{profileError}
+					</p>
+				{/if}
+				{#if profileNotice}
+					<p class="mb-4 rounded-lg border border-success/30 bg-success-bg p-3 text-sm text-success" role="status">
+						{profileNotice}
+					</p>
+				{/if}
+				<form
+					class="grid gap-4"
+					onsubmit={(event) => {
+						event.preventDefault();
+						void saveProfile();
+					}}
+				>
+					<label class="grid gap-1.5 text-sm font-semibold" for="full-name">
+						Full name
+						<input
+							id="full-name"
+							bind:value={fullName}
+							autocomplete="name"
+							maxlength="160"
+							required
+							class="min-h-11 rounded-lg border border-border-input bg-bg px-3 font-normal text-text outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
+						/>
+					</label>
+					<div class="grid gap-1.5 text-sm">
+						<span class="font-semibold">Email address</span>
+						<p class="m-0 break-all rounded-lg border border-border-input bg-surface-tint px-3 py-3 text-text-muted">
+							{session.email || 'No email address is connected to this account.'}
+						</p>
+					</div>
+					<div>
+						<button
+							type="submit"
+							disabled={savingProfile}
+							class="min-h-10 rounded-lg bg-primary px-4 font-semibold text-on-primary hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-60"
+						>
+							{savingProfile ? 'Saving…' : 'Save name'}
+						</button>
+					</div>
+				</form>
+			</section>
+
+			<section class="mb-6 rounded-2xl border border-border bg-surface p-5 shadow-sm sm:p-7">
+				<h2 class="mb-1 text-lg font-bold">Change email address</h2>
+				<p class="mb-5 text-sm leading-6 text-text-muted">
+					We’ll send a verification link to the new address. Your current email stays active until verification is complete.
+					You’ll be signed out on all devices after the change.
+				</p>
+				{#if emailError}
+					<p class="mb-4 rounded-lg border border-danger/30 bg-danger-bg p-3 text-sm text-danger" role="alert">
+						{emailError}
+					</p>
+				{/if}
+				{#if emailNotice}
+					<p class="mb-4 rounded-lg border border-success/30 bg-success-bg p-3 text-sm text-success" role="status">
+						{emailNotice}
+					</p>
+				{/if}
+				<form
+					class="grid gap-4"
+					onsubmit={(event) => {
+						event.preventDefault();
+						void requestEmailChange();
+					}}
+				>
+					<label class="grid gap-1.5 text-sm font-semibold" for="new-email">
+						New email address
+						<input
+							id="new-email"
+							bind:value={newEmail}
+							type="email"
+							autocomplete="email"
+							maxlength="320"
+							required
+							class="min-h-11 rounded-lg border border-border-input bg-bg px-3 font-normal text-text outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
+						/>
+					</label>
+					<label class="grid gap-1.5 text-sm font-semibold" for="email-current-password">
+						Current password
+						<input
+							id="email-current-password"
+							bind:value={emailCurrentPassword}
+							type="password"
+							autocomplete="current-password"
+							maxlength="128"
+							required
+							class="min-h-11 rounded-lg border border-border-input bg-bg px-3 font-normal text-text outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
+						/>
+					</label>
+					<p class="m-0 text-xs leading-5 text-text-muted">
+						If you use Google sign-in and have not set a password, use the
+						<a href="/reset-password" class="font-semibold text-primary underline">password reset</a>
+						to create one first.
+					</p>
+					<div>
+						<button
+							type="submit"
+							disabled={requestingEmailChange}
+							class="min-h-10 rounded-lg bg-primary px-4 font-semibold text-on-primary hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-60"
+						>
+							{requestingEmailChange ? 'Sending verification…' : 'Send verification link'}
+						</button>
+					</div>
+				</form>
+			</section>
+
+			<section class="rounded-2xl border border-border bg-surface p-5 shadow-sm sm:p-7">
+				<h2 class="mb-1 text-lg font-bold">Change password</h2>
+				<p class="mb-5 text-sm leading-6 text-text-muted">
+					Confirm your current password first. Other active sessions will be signed out after the change.
+				</p>
+				<p class="mb-5 text-xs leading-5 text-text-muted">
+					If you use Google sign-in and have not set a password, use the
+					<a href="/reset-password" class="font-semibold text-primary underline">password reset</a>
+					to create one first.
+				</p>
+				{#if passwordError}
+					<p class="mb-4 rounded-lg border border-danger/30 bg-danger-bg p-3 text-sm text-danger" role="alert">
+						{passwordError}
+					</p>
+				{/if}
+				{#if passwordNotice}
+					<p class="mb-4 rounded-lg border border-success/30 bg-success-bg p-3 text-sm text-success" role="status">
+						{passwordNotice}
+					</p>
+				{/if}
+				<form
+					class="grid gap-4"
+					onsubmit={(event) => {
+						event.preventDefault();
+						void changePassword();
+					}}
+				>
+					<label class="grid gap-1.5 text-sm font-semibold" for="current-password">
+						Current password
+						<input
+							id="current-password"
+							bind:value={currentPassword}
+							type="password"
+							autocomplete="current-password"
+							maxlength="128"
+							required
+							class="min-h-11 rounded-lg border border-border-input bg-bg px-3 font-normal text-text outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
+						/>
+					</label>
+					<label class="grid gap-1.5 text-sm font-semibold" for="new-password">
+						New password
+						<input
+							id="new-password"
+							bind:value={newPassword}
+							type="password"
+							autocomplete="new-password"
+							minlength="15"
+							maxlength="128"
+							required
+							class="min-h-11 rounded-lg border border-border-input bg-bg px-3 font-normal text-text outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
+						/>
+					</label>
+					<label class="grid gap-1.5 text-sm font-semibold" for="confirm-password">
+						Confirm new password
+						<input
+							id="confirm-password"
+							bind:value={confirmPassword}
+							type="password"
+							autocomplete="new-password"
+							minlength="15"
+							maxlength="128"
+							required
+							class="min-h-11 rounded-lg border border-border-input bg-bg px-3 font-normal text-text outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
+						/>
+					</label>
+					<div>
+						<button
+							type="submit"
+							disabled={changingPassword}
+							class="min-h-10 rounded-lg bg-primary px-4 font-semibold text-on-primary hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-60"
+						>
+							{changingPassword ? 'Changing password…' : 'Change password'}
+						</button>
+					</div>
+				</form>
+			</section>
+
+			{#if loadError}
+				<p class="mt-5 rounded-lg border border-danger/30 bg-danger-bg p-3 text-sm text-danger" role="alert">
+					{loadError}
+				</p>
+			{/if}
+		</main>
+	</div>
+{/if}
