@@ -14,6 +14,7 @@ The Go service owns the versioned REST API and embeds the static SvelteKit/Tailw
 - Account exports honor the active search and filters, are limited to 10,000 rows, and support CSV and XLSX. Every export requires a business reason and is recorded in the company audit log.
 - Account writes use company-scoped `POST /accounts`, `PUT /accounts/{accountID}`, and `POST /accounts/bulk-status` requests with idempotency keys and append-only audit events. Bulk status changes are atomic for up to 200 selected accounts. Accounts are deactivated, never deleted; apply migrations `0011_account_write_idempotency.sql` and `0012_account_bulk_status_idempotency.sql` before deploying these writes.
 - Restrict filter and sort fields to explicit allowlists. A cursor must include the final sort value and a unique tie-breaker such as the record UUID.
+- Clients may tailor screens and actions to the authenticated user's active company role; the API must independently enforce authorization for every request. UI visibility never grants permission.
 
 The shared query parser and page response types are in `internal/httpapi/pagination.go`. Resource endpoints must extend the shared query validation with their own filters and use a stable, indexed cursor order.
 

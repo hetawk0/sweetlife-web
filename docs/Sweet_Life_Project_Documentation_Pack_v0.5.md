@@ -1338,6 +1338,7 @@ A global search and command bar (`Ctrl/Cmd+K`) jumps to any customer, agent, inv
 **Mobile interaction and implementation principles:**
 
 - Sign-in is the main gate; after authentication, open the user's active company workspace and put their most common permitted task within one tap. Explain unavailable or offline actions plainly; never make staff infer whether a record was saved or synced.
+- Tailor each workspace's navigation, information hierarchy, summaries and primary actions to the user's active role and daily responsibilities. Share the brand and common components, not a generic dashboard for every user type; UI visibility never replaces server-side authorization.
 - Share Sweet Life brand tokens and workflow language across web, Android and iOS, while using platform-familiar navigation, dialogs, keyboard behavior, back gestures/buttons and safe-area handling. Prefer Cupertino conventions on iOS and Material 3 conventions on Android; do not force identical chrome where it makes either platform feel unfamiliar.
 - Keep Flutter features modular by responsibility. A screen coordinates its state and layout; independently meaningful navigation, dashboard, account and workflow sections live in focused feature modules. Avoid monolithic screen files and unnecessary one-use micro-files.
 - Design for the actual phone width, large text, sunlight, intermittent connectivity and one-handed touch. Keep primary actions visible and reachable; communicate loading, saved, syncing, synced, offline and needs-attention states with both labels and icons.
