@@ -10,8 +10,12 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/enochdongbo/sweetlife-web/apps/api/internal/auth"
 	"github.com/enochdongbo/sweetlife-web/apps/api/internal/config"
+	"github.com/enochdongbo/sweetlife-web/apps/api/internal/email"
 	"github.com/enochdongbo/sweetlife-web/apps/api/internal/httpapi"
+	"github.com/enochdongbo/sweetlife-web/apps/api/internal/identity"
+	"github.com/enochdongbo/sweetlife-web/apps/api/internal/notifications"
 	"github.com/enochdongbo/sweetlife-web/apps/api/internal/website"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/joho/godotenv"
@@ -49,13 +53,83 @@ func run() error {
 	}
 
 	var database httpapi.Database
+	var authRoutes http.Handler
+	var emailClient *email.Client
+	var notificationRepository *notifications.Repository
+	var payloadCipher *notifications.PayloadCipher
+	if len(cfg.MFAEncryptionKey) == 32 {
+		payloadCipher, err = notifications.NewPayloadCipher(cfg.MFAEncryptionKey)
+		if err != nil {
+			return err
+		}
+	}
+	if cfg.EKDSendAPIKey != "" {
+		emailClient, err = email.NewClient(email.Config{
+			APIKey: cfg.EKDSendAPIKey,
+			APIURL: cfg.EKDSendAPIURL,
+			From:   cfg.EKDSendFrom,
+		}, nil)
+		if err != nil {
+			return err
+		}
+	}
 	if pool != nil {
 		database = pool
+		if emailClient != nil {
+			notificationRepository, err = notifications.NewRepository(pool)
+			if err != nil {
+				return err
+			}
+			notificationWorker, err := notifications.NewWorker(notificationRepository, emailClient, payloadCipher)
+			if err != nil {
+				return err
+			}
+			workerContext, stopWorker := context.WithCancel(context.Background())
+			defer stopWorker()
+			go notificationWorker.Run(workerContext)
+		}
+		repository, err := identity.NewRepository(pool)
+		if err != nil {
+			return err
+		}
+		sessions, err := identity.NewSessionManager(repository)
+		if err != nil {
+			return err
+		}
+		authService, err := identity.NewAuthService(
+			repository, sessions, cfg.MFAEncryptionKey, cfg.AuthRateLimitKey,
+		)
+		if err != nil {
+			return err
+		}
+		var googleOAuth *auth.GoogleOAuth
+		if cfg.GoogleOAuthClientID != "" {
+			googleOAuth, err = auth.NewGoogleOAuth(auth.GoogleOAuthConfig{
+				ClientID:     cfg.GoogleOAuthClientID,
+				ClientSecret: cfg.GoogleOAuthClientSecret,
+				RedirectURL:  cfg.GoogleOAuthRedirectURL,
+			})
+			if err != nil {
+				return err
+			}
+		}
+		accountService, err := identity.NewAccountService(
+			repository, authService, emailClient != nil, payloadCipher, cfg.AppBaseURL,
+		)
+		if err != nil {
+			return err
+		}
+		authHandler, err := identity.NewHTTPHandler(authService, sessions, cfg.AppBaseURL, googleOAuth)
+		if err != nil {
+			return err
+		}
+		authHandler.SetAccountService(accountService)
+		authRoutes = authHandler.Routes()
 	}
 
 	server := &http.Server{
 		Addr:              cfg.Address,
-		Handler:           httpapi.NewServer(database, site),
+		Handler:           httpapi.NewServer(database, site, authRoutes),
 		ReadHeaderTimeout: 5 * time.Second,
 		IdleTimeout:       60 * time.Second,
 	}

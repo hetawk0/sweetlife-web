@@ -11,15 +11,26 @@ type Database interface {
 	Ping(context.Context) error
 }
 
-func NewServer(database Database, site http.Handler) http.Handler {
+func NewServer(database Database, site http.Handler, authRoutes ...http.Handler) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("/api/v1/healthz", methodHandler(http.MethodGet, liveness))
 	mux.Handle("/api/v1/readyz", methodHandler(http.MethodGet, readiness(database)))
+	if len(authRoutes) > 0 && authRoutes[0] != nil {
+		mux.Handle("/api/v1/auth", authRoutes[0])
+		mux.Handle("/api/v1/auth/", authRoutes[0])
+	} else {
+		mux.HandleFunc("/api/v1/auth", authUnavailable)
+		mux.HandleFunc("/api/v1/auth/", authUnavailable)
+	}
 	mux.HandleFunc("/api", apiNotFound)
 	mux.HandleFunc("/api/", apiNotFound)
 	mux.Handle("/", site)
 
 	return securityHeaders(requestIDMiddleware(mux))
+}
+
+func authUnavailable(w http.ResponseWriter, r *http.Request) {
+	writeProblem(w, r, http.StatusServiceUnavailable, "Service Unavailable", "Authentication is not available until the database is configured.")
 }
 
 func liveness(w http.ResponseWriter, _ *http.Request) {

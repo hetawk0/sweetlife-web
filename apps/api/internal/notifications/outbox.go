@@ -1,0 +1,331 @@
+package notifications
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"strings"
+	"time"
+
+	"github.com/enochdongbo/sweetlife-web/apps/api/internal/email"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+const (
+	defaultBatchSize = 20
+	maxRetryAttempts = 20
+	maxSealedPayload = 64 * 1024
+)
+
+type Event struct {
+	UserID         string
+	CompanyID      string
+	RecipientEmail string
+	Category       string
+	TemplateKey    string
+	IdempotencyKey string
+	Data           email.TemplateData
+	Mandatory      bool
+}
+
+type Repository struct {
+	pool *pgxpool.Pool
+}
+
+func NewRepository(pool *pgxpool.Pool) (*Repository, error) {
+	if pool == nil {
+		return nil, errors.New("notification database is required")
+	}
+	return &Repository{pool: pool}, nil
+}
+
+func (repo *Repository) Enqueue(ctx context.Context, event Event) (bool, error) {
+	if strings.TrimSpace(event.RecipientEmail) != event.RecipientEmail ||
+		strings.TrimSpace(event.Category) == "" || strings.TrimSpace(event.IdempotencyKey) != event.IdempotencyKey ||
+		len(event.IdempotencyKey) > 200 ||
+		event.Data.ActionURL != "" || (event.TemplateKey != "business_activity" && event.TemplateKey != "security_notice") {
+		return false, errors.New("notification event is invalid")
+	}
+	if _, err := email.RenderTemplate(event.TemplateKey, event.RecipientEmail, event.Data); err != nil {
+		return false, err
+	}
+	if _, err := uuid.Parse(event.UserID); err != nil {
+		return false, errors.New("notification user ID is invalid")
+	}
+	if event.CompanyID != "" {
+		if _, err := uuid.Parse(event.CompanyID); err != nil {
+			return false, errors.New("notification company ID is invalid")
+		}
+	}
+	if !event.Mandatory && event.UserID != "" {
+		var enabled bool
+		err := repo.pool.QueryRow(ctx, `
+			SELECT COALESCE((
+				SELECT email_enabled
+				FROM notification_preferences
+				WHERE user_id = $1 AND category = $2
+				  AND (company_id = NULLIF($3, '')::uuid OR company_id IS NULL)
+				ORDER BY (company_id IS NULL), company_id
+				LIMIT 1
+			), true)
+		`, event.UserID, event.Category, event.CompanyID).Scan(&enabled)
+		if err != nil {
+			return false, fmt.Errorf("read notification preference: %w", err)
+		}
+		if !enabled {
+			return false, nil
+		}
+	}
+
+	payload, err := json.Marshal(event.Data)
+	if err != nil {
+		return false, fmt.Errorf("encode notification payload: %w", err)
+	}
+	tag, err := repo.pool.Exec(ctx, `
+		INSERT INTO email_outbox (
+			category, template_key, recipient_email, payload, idempotency_key
+		)
+		VALUES ($1, $2, $3, $4, $5)
+		ON CONFLICT (idempotency_key) DO NOTHING
+	`, event.Category, event.TemplateKey, event.RecipientEmail, payload, event.IdempotencyKey)
+	if err != nil {
+		return false, fmt.Errorf("enqueue email notification: %w", err)
+	}
+	return tag.RowsAffected() == 1, nil
+}
+
+func (repo *Repository) EnqueueAction(
+	ctx context.Context,
+	templateKey, recipientEmail, idempotencyKey string,
+	sealedPayload []byte,
+) error {
+	if templateKey != "user_invitation" && templateKey != "password_reset" ||
+		strings.TrimSpace(recipientEmail) != recipientEmail ||
+		strings.TrimSpace(idempotencyKey) != idempotencyKey ||
+		len(idempotencyKey) < 1 || len(idempotencyKey) > 200 ||
+		len(sealedPayload) == 0 || len(sealedPayload) > maxSealedPayload {
+		return errors.New("action email event is invalid")
+	}
+	if _, err := email.RenderTemplate(templateKey, recipientEmail, email.TemplateData{}); err != nil {
+		return err
+	}
+	category := "user_management"
+	if templateKey == "password_reset" {
+		category = "account_security"
+	}
+	if _, err := repo.pool.Exec(ctx, `
+		INSERT INTO email_outbox (
+			category, template_key, recipient_email, payload_enc, idempotency_key
+		)
+		VALUES ($1, $2, $3, $4, $5)
+		ON CONFLICT (idempotency_key) DO NOTHING
+	`, category, templateKey, recipientEmail, sealedPayload, idempotencyKey); err != nil {
+		return fmt.Errorf("enqueue encrypted action email: %w", err)
+	}
+	return nil
+}
+
+type queuedEmail struct {
+	ID             string
+	Category       string
+	TemplateKey    string
+	RecipientEmail string
+	IdempotencyKey string
+	Payload        []byte
+	PayloadEnc     []byte
+	Attempts       int
+}
+
+func (repo *Repository) claim(ctx context.Context, limit int) ([]queuedEmail, error) {
+	tx, err := repo.pool.Begin(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("begin email claim: %w", err)
+	}
+	defer rollback(ctx, tx)
+
+	rows, err := tx.Query(ctx, `
+		WITH candidates AS (
+			SELECT id
+			FROM email_outbox
+			WHERE attempts < $1 AND (
+				(status IN ('pending', 'failed') AND available_at <= now())
+				OR (status = 'processing' AND locked_at < now() - interval '5 minutes')
+			)
+			ORDER BY available_at, created_at, id
+			LIMIT $2
+			FOR UPDATE SKIP LOCKED
+		)
+		UPDATE email_outbox e
+		SET status = 'processing', locked_at = now(), attempts = e.attempts + 1
+		FROM candidates c
+		WHERE e.id = c.id
+		RETURNING e.id::text, e.category, e.template_key, e.recipient_email,
+		          e.idempotency_key, e.payload, e.payload_enc, e.attempts
+	`, maxRetryAttempts, limit)
+	if err != nil {
+		return nil, fmt.Errorf("claim queued email notifications: %w", err)
+	}
+	defer rows.Close()
+
+	messages := make([]queuedEmail, 0)
+	for rows.Next() {
+		var message queuedEmail
+		if err := rows.Scan(
+			&message.ID, &message.Category, &message.TemplateKey, &message.RecipientEmail,
+			&message.IdempotencyKey, &message.Payload, &message.PayloadEnc, &message.Attempts,
+		); err != nil {
+			return nil, fmt.Errorf("read queued email notification: %w", err)
+		}
+		messages = append(messages, message)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate queued email notifications: %w", err)
+	}
+	rows.Close()
+	if err := tx.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("commit email claim: %w", err)
+	}
+	return messages, nil
+}
+
+func (repo *Repository) markSent(ctx context.Context, id string) error {
+	if _, err := repo.pool.Exec(ctx, `
+		UPDATE email_outbox SET status = 'sent', sent_at = now(),
+		    locked_at = NULL, last_error = NULL
+		WHERE id = $1
+	`, id); err != nil {
+		return fmt.Errorf("mark notification email sent: %w", err)
+	}
+	return nil
+}
+
+func (repo *Repository) markFailed(ctx context.Context, message queuedEmail) error {
+	delay := retryDelay(message.Attempts)
+	if message.Attempts >= maxRetryAttempts {
+		delay = 24 * time.Hour
+	}
+	if _, err := repo.pool.Exec(ctx, `
+		UPDATE email_outbox SET status = 'failed', locked_at = NULL,
+		    available_at = now() + $2 * interval '1 second',
+		    last_error = 'email delivery failed'
+		WHERE id = $1
+	`, message.ID, int64(delay.Seconds())); err != nil {
+		return fmt.Errorf("schedule email retry: %w", err)
+	}
+	return nil
+}
+
+type Sender interface {
+	Send(context.Context, email.Message) (email.Receipt, error)
+}
+
+type Worker struct {
+	repository *Repository
+	sender     Sender
+	cipher     *PayloadCipher
+	batchSize  int
+	interval   time.Duration
+}
+
+func NewWorker(repository *Repository, sender Sender, payloadCipher ...*PayloadCipher) (*Worker, error) {
+	if repository == nil || sender == nil {
+		return nil, errors.New("notification repository and email sender are required")
+	}
+	worker := &Worker{repository: repository, sender: sender, batchSize: defaultBatchSize, interval: 5 * time.Second}
+	if len(payloadCipher) > 0 {
+		worker.cipher = payloadCipher[0]
+	}
+	return worker, nil
+}
+
+func (worker *Worker) Run(ctx context.Context) {
+	ticker := time.NewTicker(worker.interval)
+	defer ticker.Stop()
+	for {
+		if err := worker.processBatch(ctx); err != nil && ctx.Err() == nil {
+			slog.Error("notification batch failed", "error", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+func (worker *Worker) processBatch(ctx context.Context) error {
+	messages, err := worker.repository.claim(ctx, worker.batchSize)
+	if err != nil {
+		return err
+	}
+	for _, queued := range messages {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		payload := queued.Payload
+		if len(queued.PayloadEnc) > 0 {
+			if worker.cipher == nil {
+				err := errors.New("encrypted action email cannot be delivered without its key")
+				if markErr := worker.repository.markFailed(ctx, queued); markErr != nil {
+					return errors.Join(err, markErr)
+				}
+				continue
+			}
+			payload, err = worker.cipher.Open(queued.PayloadEnc, PayloadContext{
+				Category: queued.Category, TemplateKey: queued.TemplateKey,
+				RecipientEmail: queued.RecipientEmail, IdempotencyKey: queued.IdempotencyKey,
+			})
+			if err != nil {
+				slog.Error("notification action payload could not be decrypted", "notification_id", queued.ID, "error", err)
+				if markErr := worker.repository.markFailed(ctx, queued); markErr != nil {
+					return errors.Join(err, markErr)
+				}
+				continue
+			}
+		}
+		var data email.TemplateData
+		if err := json.Unmarshal(payload, &data); err != nil {
+			if markErr := worker.repository.markFailed(ctx, queued); markErr != nil {
+				return errors.Join(err, markErr)
+			}
+			continue
+		}
+		message, err := email.RenderTemplate(queued.TemplateKey, queued.RecipientEmail, data)
+		if err == nil {
+			message.IdempotencyKey = queued.IdempotencyKey
+			_, err = worker.sender.Send(ctx, message)
+		}
+		if err != nil {
+			slog.Warn("notification email delivery failed", "notification_id", queued.ID, "error", err)
+			if markErr := worker.repository.markFailed(ctx, queued); markErr != nil {
+				return errors.Join(err, markErr)
+			}
+			continue
+		}
+		if err := worker.repository.markSent(ctx, queued.ID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func retryDelay(attempt int) time.Duration {
+	delay := time.Minute
+	for range max(attempt-1, 0) {
+		delay *= 2
+		if delay >= time.Hour {
+			return time.Hour
+		}
+	}
+	return delay
+}
+
+func rollback(ctx context.Context, tx pgx.Tx) {
+	if err := tx.Rollback(ctx); err != nil && !errors.Is(err, pgx.ErrTxClosed) {
+		slog.Warn("notification transaction rollback failed", "error", err)
+	}
+}

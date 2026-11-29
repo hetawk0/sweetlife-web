@@ -723,18 +723,29 @@ The cloud database is PostgreSQL only. The phone keeps a small embedded store pu
 
 ## 06. API Reference (draft)
 
-Routes are versioned under `/api/v1` and return JSON. Authentication uses short-lived access tokens with rotating refresh tokens. All write routes accept an `Idempotency-Key` header. Cursor-based pagination; ISO 8601 UTC timestamps; money as `{ "amount": 12500, "currency": "USD" }` in minor units.
+Routes are versioned under `/api/v1` and return JSON. Authentication/account routes below are implemented; the remaining company, business and accounting routes in this draft are planned and must not be presented as working features. Authentication uses short-lived access tokens and rotating refresh tokens in secure, HttpOnly cookies, plus a readable CSRF cookie/header for authenticated writes. Invitation and password-reset tokens are stored as hashes in auth tables; their email action payloads are encrypted in the transactional outbox with AES-GCM. Business write routes must use idempotency keys; cursor-based pagination, ISO 8601 UTC timestamps and integer minor-unit money remain API requirements.
 
 ### 6.1 Authentication and companies
 
-| Method and path | Purpose |
-| --- | --- |
-| `POST /auth/login`, `/auth/refresh`, `/auth/logout` | Session handling |
-| `POST /auth/password/forgot`, `/auth/password/reset` | Password reset |
-| `GET /me` | Current user, companies, roles, permissions |
-| `GET/PUT /companies/{id}` | Company profile and settings |
-| `GET/POST/PATCH /users` | Manage users and role assignments |
-| `GET /devices`, `DELETE /devices/{id}` | Device list and remote sign-out |
+| Method and path | Purpose | Status |
+| --- | --- | --- |
+| `POST /auth/sessions`, `POST /auth/tokens`, `POST /auth/logout` | Password sign-in, rotating refresh and sign-out | Implemented |
+| `GET /auth/session`, `GET /auth/sessions`, `DELETE /auth/sessions/{sessionID}` | Current session and device-session control | Implemented |
+| `POST /auth/mfa/enrollments`, `POST /auth/mfa/enrollments/confirm`, `POST /auth/mfa/challenges` | Required MFA enrollment and login challenges | Implemented |
+| `GET/POST /auth/google`, `GET /auth/google_oauth2/callback` | Google OIDC sign-in and invitation-bound account creation | Implemented when Google credentials are configured |
+| `POST /auth/password-resets`, `POST /auth/password-resets/complete` | Request and complete a single-use email password reset | Implemented |
+| `POST /auth/companies/{companyID}/invitations`, `POST /auth/invitations/accept` | Owner-created company invitation and acceptance | Implemented |
+| `GET /me` | Current user, companies, roles, permissions | Planned |
+| `GET/PUT /companies/{id}` | Company profile and settings | Planned |
+| `GET/POST/PATCH /users` | Manage users and role assignments | Planned |
+| `GET /devices`, `DELETE /devices/{id}` | Device list and remote sign-out | Superseded by session routes above |
+
+Google Cloud Console authorized redirect URIs must match exactly:
+
+- Production: `https://sweetlife.ekddigital.com/api/v1/auth/google_oauth2/callback`
+- Local: `http://localhost:3000/api/v1/auth/google_oauth2/callback`
+
+Set `APP_BASE_URL` to the origin currently serving the application. The API uses that origin to select the matching callback; it will reject callbacks on another origin. OAuth cookies use `SameSite=Lax` so Google's top-level callback can return OAuth state, while application session cookies remain `SameSite=Strict`.
 
 ### 6.2 Master data
 
@@ -1398,9 +1409,11 @@ Negative stock attempts, large or unusual expenses, stock adjustments, agent bal
 - Passwords use Argon2id with bounded verification parameters. Accept passphrases and spaces; require 15–128 Unicode code points without arbitrary composition rules; screen new passwords against a breached-password source that does not disclose the password to a third party.
 - Short-lived access tokens and rotating refresh tokens; persist only token hashes in PostgreSQL and store mobile tokens in the device keychain.
 - Two-factor authentication for Owner and Manager (FR-AUT-02); encrypt TOTP secrets at rest using a server-held key.
-- Google OAuth is an optional sign-in method, enabled only when server-side client credentials are configured. Require Google's verified-email claim; link only to an existing account or a valid invitation, and never assign roles through OAuth.
+- Use server-only, independently generated 32-byte `MFA_ENCRYPTION_KEY` and `AUTH_RATE_LIMIT_KEY` values. They can be generated locally with `openssl rand -base64 32`; the application accepts padded or unpadded standard Base64. `MFA_ENCRYPTION_KEY` also derives a domain-separated AES-GCM key for action-link payloads in the email outbox, so keep it stable and backed up. Authentication fails closed when the rate-limit key is absent; privileged sign-in fails closed when the MFA encryption key is absent. Never expose these keys to browser or mobile bundles.
+- Configure Google OAuth with server-only `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`. The callback is `/api/v1/auth/google_oauth2/callback`; require state, PKCE, nonce and Google's verified-email claim. Existing accounts may link only to the same verified email; new Google accounts require a valid invitation. OAuth never changes roles.
 - New staff accounts are created from company invitations. Public sign-up cannot create a company, Owner, or SuperAdmin account.
-- Transactional email is sent server-side through EKDSend's unified `/api/v1/send` endpoint. Keep `EKDSEND_API_KEY` in server environment or a secret store; never expose it to browser code or log credentials, reset links, or provider response bodies.
+- Transactional email is sent server-side through EKDSend's unified `/api/v1/send` endpoint. Configure `EKDSEND_API_KEY`, `EKDSEND_API_URL`, and a verified `EKDSEND_FROM` sender address. Keep all values server-side; never expose the API key to browser code or log credentials, reset links, or provider response bodies.
+- Create the initial Super Admin only through the one-time `go run ./apps/api/cmd/bootstrap-admin` command from the `sweetlife` project root after applying database migrations. It reads `SWEETLIFE_BOOTSTRAP_NAME`, `SWEETLIFE_BOOTSTRAP_EMAIL`, and `SWEETLIFE_BOOTSTRAP_PASSWORD`, creates no company membership, and refuses to run once any Super Admin exists. Supply the password through a temporary process environment or secret manager, never commit it or put it in `.env`, and complete MFA enrollment immediately after first sign-in.
 - Other provider keys (WhatsApp, storage) live only on the server or secret store.
 
 ### 9.2 Authorisation

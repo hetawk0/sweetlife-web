@@ -20,3 +20,11 @@ func TestMigrationsIncludeAuthAndInvitationSchema(t *testing.T) {
 		t.Fatalf("expected authentication migration to be embedded: %v", err)
 	}
 }
+
+func TestMigrationsIncludeAuthChallengesAndNotifications(t *testing.T) {
+	t.Parallel()
+
+	if _, err := fs.Stat(Migrations(), "migrations/0003_auth_challenges_and_notifications.sql"); err != nil {
+		t.Fatalf("expected authentication challenge and notification migration to be embedded: %v", err)
+	}
+}

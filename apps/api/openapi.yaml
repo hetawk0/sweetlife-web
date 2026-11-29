@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: Sweet Life API
   version: 1.0.0
-  description: Versioned API for the Sweet Life Group business platform.
+  description: Versioned API. Identity endpoints listed here are implemented; other business APIs remain planned.
 servers:
   - url: /
 paths:
@@ -46,8 +46,422 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+  /api/v1/auth/sessions:
+    post:
+      operationId: createSession
+      summary: Sign in with email or phone and password
+      tags: [Identity]
+      parameters:
+        - $ref: "#/components/parameters/Origin"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [identifier, password]
+              properties:
+                identifier: { type: string, maxLength: 320 }
+                password: { type: string, maxLength: 1024 }
+                deviceName: { type: string, maxLength: 120 }
+      responses:
+        "201":
+          description: Signed in; session cookies are set.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [session]
+                properties:
+                  session: { $ref: "#/components/schemas/Session" }
+        "202":
+          description: MFA enrollment or verification is required; challenge cookie is set.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [nextStep]
+                properties:
+                  nextStep: { type: string, enum: [enroll_mfa, verify_mfa] }
+        "401": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+  /api/v1/auth/tokens:
+    post:
+      operationId: rotateSessionTokens
+      summary: Rotate the current refresh token
+      tags: [Identity]
+      parameters:
+        - $ref: "#/components/parameters/Origin"
+        - $ref: "#/components/parameters/CSRF"
+      responses:
+        "200":
+          description: Tokens rotated; replacement cookies are set.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [session]
+                properties:
+                  session: { $ref: "#/components/schemas/Session" }
+        "401": { $ref: "#/components/responses/Problem" }
+  /api/v1/auth/session:
+    get:
+      operationId: getCurrentSession
+      summary: Get the current session and company memberships
+      tags: [Identity]
+      security: [{ accessCookie: [] }]
+      responses:
+        "200":
+          description: Current authenticated session.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [session]
+                properties:
+                  session: { $ref: "#/components/schemas/Session" }
+        "401": { $ref: "#/components/responses/Problem" }
+  /api/v1/auth/sessions/{sessionID}:
+    delete:
+      operationId: revokeSession
+      summary: Revoke one of the current user's sessions
+      tags: [Identity]
+      security: [{ accessCookie: [] }]
+      parameters:
+        - $ref: "#/components/parameters/SessionID"
+        - $ref: "#/components/parameters/Origin"
+        - $ref: "#/components/parameters/CSRF"
+      responses:
+        "204": { description: Session revoked. }
+        "401": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+  /api/v1/auth/sessions:
+    get:
+      operationId: listSessions
+      summary: List the current user's active device sessions
+      tags: [Identity]
+      security: [{ accessCookie: [] }]
+      responses:
+        "200":
+          description: Active session items.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      allOf:
+                        - $ref: "#/components/schemas/Session"
+                        - type: object
+                          properties:
+                            current: { type: boolean }
+  /api/v1/auth/logout:
+    post:
+      operationId: logout
+      summary: Revoke the current session
+      tags: [Identity]
+      parameters:
+        - $ref: "#/components/parameters/Origin"
+        - $ref: "#/components/parameters/CSRF"
+      responses:
+        "204": { description: Session revoked and cookies cleared. }
+        "403": { $ref: "#/components/responses/Problem" }
+  /api/v1/auth/mfa/enrollments:
+    post:
+      operationId: startMfaEnrollment
+      summary: Start TOTP enrollment for the current challenge
+      tags: [Identity]
+      parameters:
+        - $ref: "#/components/parameters/Origin"
+      responses:
+        "200":
+          description: TOTP secret and provisioning URI; do not persist or log this response.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [secret, provisioningUri]
+                properties:
+                  secret: { type: string }
+                  provisioningUri: { type: string, format: uri }
+        "401": { $ref: "#/components/responses/Problem" }
+  /api/v1/auth/mfa/enrollments/confirm:
+    post:
+      operationId: confirmMfaEnrollment
+      summary: Confirm TOTP enrollment and receive one-time recovery codes
+      tags: [Identity]
+      parameters:
+        - $ref: "#/components/parameters/Origin"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              properties:
+                code: { type: string, minLength: 6, maxLength: 32 }
+                deviceName: { type: string, maxLength: 120 }
+      responses:
+        "201":
+          description: MFA enabled; session cookies set and recovery codes returned once.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [session, recoveryCodes]
+                properties:
+                  session: { $ref: "#/components/schemas/Session" }
+                  recoveryCodes:
+                    type: array
+                    items: { type: string }
+        "401": { $ref: "#/components/responses/Problem" }
+  /api/v1/auth/mfa/challenges:
+    post:
+      operationId: completeMfaChallenge
+      summary: Complete an MFA login challenge
+      tags: [Identity]
+      parameters:
+        - $ref: "#/components/parameters/Origin"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              properties:
+                code: { type: string, minLength: 6, maxLength: 32 }
+                deviceName: { type: string, maxLength: 120 }
+      responses:
+        "201":
+          description: MFA verified; session cookies set.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [session]
+                properties:
+                  session: { $ref: "#/components/schemas/Session" }
+        "401": { $ref: "#/components/responses/Problem" }
+  /api/v1/auth/google:
+    get:
+      operationId: beginGoogleSignIn
+      summary: Start Google sign-in without an invitation
+      tags: [Identity]
+      responses:
+        "302": { description: Redirect to Google authorization. }
+        "503": { $ref: "#/components/responses/Problem" }
+    post:
+      operationId: beginGoogleInvitationSignIn
+      summary: Start Google sign-in for an invitation without placing its token in a URL
+      tags: [Identity]
+      parameters:
+        - $ref: "#/components/parameters/Origin"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [invitationToken]
+              properties:
+                invitationToken: { type: string, maxLength: 128 }
+      responses:
+        "200":
+          description: OAuth state cookies set; client navigates to the authorization URL.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [authorizationUrl]
+                properties:
+                  authorizationUrl: { type: string, format: uri }
+  /api/v1/auth/google_oauth2/callback:
+    get:
+      operationId: completeGoogleSignIn
+      summary: Complete Google OIDC sign-in
+      tags: [Identity]
+      parameters:
+        - name: code
+          in: query
+          required: false
+          schema: { type: string }
+        - name: state
+          in: query
+          required: false
+          schema: { type: string }
+      responses:
+        "303": { description: Redirect to workspace or MFA continuation. }
+  /api/v1/auth/password-resets:
+    post:
+      operationId: requestPasswordReset
+      summary: Request an email password-reset link
+      tags: [Identity]
+      parameters:
+        - $ref: "#/components/parameters/Origin"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email: { type: string, format: email, maxLength: 320 }
+      responses:
+        "202":
+          description: Generic response; email action payload is encrypted in the outbox.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [message]
+                properties:
+                  message: { type: string }
+        "429": { $ref: "#/components/responses/Problem" }
+  /api/v1/auth/password-resets/complete:
+    post:
+      operationId: completePasswordReset
+      summary: Set a new password with a single-use reset token
+      tags: [Identity]
+      parameters:
+        - $ref: "#/components/parameters/Origin"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token, password]
+              properties:
+                token: { type: string }
+                password: { type: string, minLength: 15, maxLength: 128 }
+      responses:
+        "204": { description: Password changed; existing sessions revoked. }
+        "400": { $ref: "#/components/responses/Problem" }
+  /api/v1/auth/companies/{companyID}/invitations:
+    post:
+      operationId: createCompanyInvitation
+      summary: Invite a non-owner company member
+      tags: [Identity]
+      security: [{ accessCookie: [] }]
+      parameters:
+        - name: companyID
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - $ref: "#/components/parameters/Origin"
+        - $ref: "#/components/parameters/CSRF"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, role]
+              properties:
+                email: { type: string, format: email, maxLength: 320 }
+                role:
+                  type: string
+                  enum: [manager, accountant, warehouse, agent, viewer]
+      responses:
+        "201":
+          description: Invitation and encrypted email payload queued atomically.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, email, role]
+                properties:
+                  id: { type: string, format: uuid }
+                  email: { type: string, format: email }
+                  role: { type: string }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+  /api/v1/auth/invitations/accept:
+    post:
+      operationId: acceptCompanyInvitation
+      summary: Accept a company invitation
+      tags: [Identity]
+      parameters:
+        - $ref: "#/components/parameters/Origin"
+        - $ref: "#/components/parameters/CSRF"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              properties:
+                token: { type: string }
+                fullName: { type: string, maxLength: 160 }
+                password: { type: string, minLength: 15, maxLength: 128 }
+      responses:
+        "200":
+          description: Invitation accepted.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [accountCreated]
+                properties:
+                  accountCreated: { type: boolean }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
 components:
+  securitySchemes:
+    accessCookie:
+      type: apiKey
+      in: cookie
+      name: sl_access
+  parameters:
+    Origin:
+      name: Origin
+      in: header
+      required: true
+      schema: { type: string, format: uri }
+      description: Must exactly match the configured application origin.
+    CSRF:
+      name: X-CSRF-Token
+      in: header
+      required: false
+      schema: { type: string }
+      description: Required for authenticated writes.
+    SessionID:
+      name: sessionID
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
   schemas:
+    Session:
+      type: object
+      required: [id, userId, fullName, email, platformRole, memberships, deviceName, createdAt, lastSeenAt, accessExpiresAt, expiresAt]
+      properties:
+        id: { type: string, format: uuid }
+        userId: { type: string, format: uuid }
+        fullName: { type: string }
+        email: { type: string, format: email }
+        platformRole: { type: string, enum: [user, super_admin] }
+        memberships:
+          type: array
+          items:
+            type: object
+            required: [companyId, name, role]
+            properties:
+              companyId: { type: string, format: uuid }
+              name: { type: string }
+              role: { type: string }
+        deviceName: { type: string }
+        createdAt: { type: string, format: date-time }
+        lastSeenAt: { type: string, format: date-time }
+        accessExpiresAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time }
     Problem:
       type: object
       required: [type, title, status, detail, instance, requestId]
@@ -66,3 +480,10 @@ components:
         requestId:
           type: string
           format: uuid
+  responses:
+    Problem:
+      description: RFC 9457-style problem response.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"

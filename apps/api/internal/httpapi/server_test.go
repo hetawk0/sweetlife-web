@@ -82,6 +82,41 @@ func TestUnknownAPIPathUsesProblemResponse(t *testing.T) {
 	assertProblem(t, response, http.StatusNotFound)
 }
 
+func TestAuthenticationIsUnavailableWithoutDatabase(t *testing.T) {
+	t.Parallel()
+
+	response := httptest.NewRecorder()
+	testServer(nil).ServeHTTP(
+		response,
+		httptest.NewRequest(http.MethodPost, "/api/v1/auth/sessions", nil),
+	)
+
+	assertProblem(t, response, http.StatusServiceUnavailable)
+}
+
+func TestAuthenticationHandlerReceivesVersionedAuthPath(t *testing.T) {
+	t.Parallel()
+
+	authHandler := http.StripPrefix("/api/v1/auth", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/sessions" {
+			t.Errorf("authentication handler path = %q, want /sessions", r.URL.Path)
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	site := website.NewWithFS(fstest.MapFS{
+		"pages/index.html": &fstest.MapFile{Data: []byte("<html>Sweet Life</html>")},
+	})
+	response := httptest.NewRecorder()
+	NewServer(nil, site, authHandler).ServeHTTP(
+		response,
+		httptest.NewRequest(http.MethodPost, "/api/v1/auth/sessions", nil),
+	)
+
+	if response.Code != http.StatusNoContent {
+		t.Fatalf("expected status %d, got %d", http.StatusNoContent, response.Code)
+	}
+}
+
 func TestHealthEndpointRejectsUnsupportedMethod(t *testing.T) {
 	t.Parallel()
 

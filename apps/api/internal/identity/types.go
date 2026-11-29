@@ -1,0 +1,101 @@
+package identity
+
+import (
+	"errors"
+	"time"
+)
+
+var (
+	ErrInvalidCredentials   = errors.New("invalid credentials")
+	ErrUnauthenticated      = errors.New("authentication required")
+	ErrForbidden            = errors.New("operation not permitted")
+	ErrRefreshReuse         = errors.New("refresh token reuse detected")
+	ErrNotFound             = errors.New("resource not found")
+	ErrInvitationInvalid    = errors.New("invitation is invalid or expired")
+	ErrInvitationExists     = errors.New("an invitation is already pending")
+	ErrAccountExists        = errors.New("an account already exists; sign in to accept")
+	ErrResetTokenInvalid    = errors.New("password reset token is invalid or expired")
+	ErrGoogleIdentityLinked = errors.New("Google identity is already linked")
+	ErrInvitationRequired   = errors.New("a valid company invitation is required")
+)
+
+type User struct {
+	ID           string
+	FullName     string
+	Email        string
+	PasswordHash string
+	PlatformRole string
+	IsActive     bool
+	MFAEnabled   bool
+}
+
+type Membership struct {
+	CompanyID string `json:"companyId"`
+	Name      string `json:"name"`
+	Role      string `json:"role"`
+}
+
+type Session struct {
+	ID            string       `json:"id"`
+	UserID        string       `json:"userId"`
+	FullName      string       `json:"fullName"`
+	Email         string       `json:"email"`
+	PlatformRole  string       `json:"platformRole"`
+	Memberships   []Membership `json:"memberships"`
+	DeviceName    string       `json:"deviceName"`
+	CreatedAt     time.Time    `json:"createdAt"`
+	LastSeenAt    time.Time    `json:"lastSeenAt"`
+	AccessExpires time.Time    `json:"accessExpiresAt"`
+	ExpiresAt     time.Time    `json:"expiresAt"`
+	CSRFTokenHash []byte       `json:"-"`
+	MFAVerifiedAt *time.Time   `json:"-"`
+}
+
+type SessionInput struct {
+	UserID        string
+	DeviceName    string
+	UserAgent     string
+	AccessHash    []byte
+	RefreshHash   []byte
+	CSRFHash      []byte
+	MFAVerifiedAt *time.Time
+	AccessExpires time.Time
+	ExpiresAt     time.Time
+}
+
+type RotationInput struct {
+	OldRefreshHash []byte
+	NewAccessHash  []byte
+	NewRefreshHash []byte
+	NewCSRFHash    []byte
+	AccessExpires  time.Time
+}
+
+type ChallengePurpose string
+
+const (
+	ChallengeMFAlogin      ChallengePurpose = "mfa_login"
+	ChallengeMFAEnrollment ChallengePurpose = "mfa_enrollment"
+)
+
+type Challenge struct {
+	UserID               string
+	Purpose              ChallengePurpose
+	TOTPSecretEnc        []byte
+	PendingTOTPSecretEnc []byte
+}
+
+type Invitation struct {
+	ID          string
+	Email       string
+	CompanyName string
+	Role        string
+	InviterName string
+}
+
+type AcceptedInvitation struct {
+	User      User
+	Created   bool
+	CompanyID string
+	Role      string
+}

@@ -1,18 +1,77 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
 	import logoUrl from '../../../../packages/ui-tokens/assets/logo/SweetLife.webp';
+	import { authFetch, problemDetail } from '../lib/auth-api';
+
+	interface WorkspaceSession {
+		fullName: string;
+		email: string;
+		platformRole: string;
+		memberships: { companyId: string; name: string; role: string }[];
+	}
 
 	const sections = [
-		{ name: 'Sales', mark: 'SA' },
-		{ name: 'Agents', mark: 'AG' },
-		{ name: 'Stock', mark: 'ST' },
-		{ name: 'Production', mark: 'PR' },
-		{ name: 'Money', mark: 'MO' },
-		{ name: 'Expenses', mark: 'EX' },
-		{ name: 'Contacts', mark: 'CO' },
-		{ name: 'Accounting', mark: 'AC' },
-		{ name: 'Reports', mark: 'RE' },
-		{ name: 'Settings', mark: 'SE' }
+		{ name: 'Sales', mark: 'SA', roles: ['owner', 'manager', 'accountant', 'agent'] },
+		{ name: 'Agents', mark: 'AG', roles: ['owner', 'manager', 'accountant', 'agent'] },
+		{ name: 'Stock', mark: 'ST', roles: ['owner', 'manager', 'warehouse', 'agent'] },
+		{ name: 'Production', mark: 'PR', roles: ['owner', 'manager', 'warehouse'] },
+		{ name: 'Money', mark: 'MO', roles: ['owner', 'manager', 'accountant', 'agent'] },
+		{ name: 'Expenses', mark: 'EX', roles: ['owner', 'manager', 'accountant', 'agent'] },
+		{ name: 'Contacts', mark: 'CO', roles: ['owner', 'manager', 'accountant', 'agent'] },
+		{ name: 'Accounting', mark: 'AC', roles: ['owner', 'manager', 'accountant'] },
+		{ name: 'Reports', mark: 'RE', roles: ['owner', 'manager', 'accountant', 'viewer', 'agent'] },
+		{ name: 'Settings', mark: 'SE', roles: ['owner', 'manager'] }
 	];
+	let session = $state<WorkspaceSession | null>(null);
+	let checkingSession = $state(true);
+	let sessionError = $state('');
+	let signingOut = $state(false);
+
+	onMount(() => {
+		void loadSession();
+	});
+
+	async function loadSession() {
+		try {
+			let response = await authFetch('/session');
+			if (response.status === 401) {
+				const refreshed = await authFetch('/tokens', { method: 'POST' });
+				if (refreshed.ok) response = await authFetch('/session');
+			}
+			if (response.status === 401) {
+				location.replace('/login');
+				return;
+			}
+			if (!response.ok) {
+				sessionError = await problemDetail(response);
+				return;
+			}
+			const result: { session: WorkspaceSession } = await response.json();
+			session = result.session;
+			sessionStorage.removeItem('sl_invitation_token');
+		} catch {
+			sessionError = 'Could not load your workspace session. Check your connection and try again.';
+		} finally {
+			checkingSession = false;
+		}
+	}
+
+	async function signOut() {
+		signingOut = true;
+		sessionError = '';
+		try {
+			const response = await authFetch('/logout', { method: 'POST' });
+			if (!response.ok) {
+				sessionError = await problemDetail(response);
+				return;
+			}
+			location.assign('/login');
+		} catch {
+			sessionError = 'Sign-out could not be completed. Check your connection and try again.';
+		} finally {
+			signingOut = false;
+		}
+	}
 </script>
 
 <svelte:head>
@@ -23,6 +82,21 @@
 	/>
 </svelte:head>
 
+{#if checkingSession}
+	<main class="grid min-h-screen place-items-center bg-bg px-5 font-sans text-text">
+		<p class="text-sm text-text-muted" role="status">Checking your secure session…</p>
+	</main>
+{:else if sessionError && !session}
+	<main class="grid min-h-screen place-items-center bg-bg px-5 font-sans text-text">
+		<section class="max-w-md rounded-xl border border-border bg-surface p-6 text-center">
+			<h1 class="mb-2 text-xl font-bold">Workspace unavailable</h1>
+			<p class="mb-5 text-sm text-text-muted" role="alert">{sessionError}</p>
+			<button class="rounded-lg bg-primary px-4 py-2 font-semibold text-on-primary" onclick={() => void loadSession()}>
+				Try again
+			</button>
+		</section>
+	</main>
+{:else if session}
 <div
 	class="min-h-screen bg-bg font-sans text-text md:grid md:grid-cols-[17rem_minmax(0,1fr)]"
 	data-company="group"
@@ -40,8 +114,8 @@
 		>
 			<span class="size-2 rounded-full bg-sl-leaf" aria-hidden="true"></span>
 			<span class="grid min-w-0 flex-1 gap-0.5">
-				<strong class="truncate text-[0.82rem]">Sweet Life Group</strong>
-				<small class="text-xs text-nav-text/80">Company workspace</small>
+				<strong class="truncate text-[0.82rem]">{session.memberships[0]?.name ?? 'Sweet Life'}</strong>
+				<small class="text-xs capitalize text-nav-text/80">{session.memberships[0]?.role ?? 'No company role'}</small>
 			</span>
 			<span class="text-nav-text/80" aria-hidden="true">⌄</span>
 		</div>
@@ -66,7 +140,7 @@
 			>
 				OPERATIONS
 			</p>
-			{#each sections as section}
+			{#each sections.filter((section) => session?.memberships.some((membership) => section.roles.includes(membership.role))) as section}
 				<div
 					class="flex min-h-10 items-center gap-3 rounded-lg px-3 text-sm text-nav-text/80 max-md:min-h-9 max-md:px-2 max-md:text-xs"
 					aria-disabled="true"
@@ -104,14 +178,27 @@
 				>
 					Workspace setup
 				</span>
-				<span
-					class="grid size-8 place-items-center rounded-full bg-surface-tint text-xs font-bold text-sl-navy"
-					aria-hidden="true">SL</span
+				<span class="max-w-40 truncate text-xs text-text-muted max-sm:hidden">{session.fullName}</span>
+				<button
+					class="rounded-lg border border-border px-3 py-1.5 text-xs font-semibold text-text hover:bg-surface-tint disabled:opacity-60"
+					disabled={signingOut}
+					onclick={() => void signOut()}
 				>
+					{signingOut ? 'Signing out…' : 'Sign out'}
+				</button>
 			</div>
 		</header>
 
 		<div class="mx-auto w-full max-w-[92rem] px-10 pb-6 pt-9 max-md:px-4 max-md:pt-6">
+				{#if sessionError}
+					<p class="mb-4 rounded-lg border border-danger/30 bg-danger-bg p-3 text-sm text-danger" role="alert">{sessionError}</p>
+				{/if}
+				{#if session.memberships.length === 0}
+					<section class="mb-5 rounded-xl border border-warning/40 bg-warning-bg p-4">
+						<h2 class="mb-1 text-sm font-bold">No company workspace is assigned</h2>
+						<p class="mb-0 text-xs text-warning">Ask a company owner to invite you. Platform access does not automatically grant access to company records.</p>
+					</section>
+				{/if}
 			<section class="mb-6 flex items-end justify-between gap-5 max-sm:flex-col max-sm:items-start">
 				<div>
 					<p class="mb-1 text-[0.66rem] font-bold tracking-[0.1em] text-sl-leaf-deep">
@@ -139,14 +226,14 @@
 					aria-hidden="true">!</div
 				>
 				<div class="min-w-0 flex-1">
-					<h2 id="setup-title" class="mb-0.5 text-sm font-bold">Database setup is next</h2>
+					<h2 id="setup-title" class="mb-0.5 text-sm font-bold">Business data setup is next</h2>
 					<p class="mb-0 max-w-5xl text-xs text-warning">
-						The development database has not been provisioned yet. No business figures are shown
-						until PostgreSQL and the API are connected.
+						Operational records are not yet available. No financial or inventory figures are shown
+						until the corresponding business modules are implemented and connected.
 					</p>
 				</div>
 				<span class="rounded-full bg-[#f9dfb5] px-2.5 py-1 text-[0.68rem] font-bold text-warning">
-					Not connected
+					Setup pending
 				</span>
 			</section>
 
@@ -200,8 +287,8 @@
 						<li class="flex items-start gap-3 border-b border-border px-1 py-3">
 							<span class="grid size-6 shrink-0 place-items-center rounded-full bg-primary text-xs font-bold text-on-primary">1</span>
 							<div class="grid flex-1 gap-0.5">
-								<strong class="text-xs font-semibold">Connect PostgreSQL</strong>
-								<small class="text-[0.68rem] leading-relaxed text-text-muted">Provision the development database and apply reviewed migrations.</small>
+								<strong class="text-xs font-semibold">Complete workspace setup</strong>
+								<small class="text-[0.68rem] leading-relaxed text-text-muted">Configure the group, companies, and opening balances before recording operations.</small>
 							</div>
 							<span class="pt-0.5 text-[0.68rem] font-bold text-primary">Next</span>
 						</li>
@@ -267,3 +354,8 @@
 		</div>
 	</main>
 </div>
+{:else}
+	<main class="grid min-h-screen place-items-center bg-bg px-5 font-sans text-text">
+		<a href="/login" class="rounded-lg bg-primary px-5 py-3 font-semibold text-on-primary">Sign in</a>
+	</main>
+{/if}

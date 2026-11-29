@@ -1,0 +1,35 @@
+export async function authFetch(path: string, init: RequestInit = {}): Promise<Response> {
+	const headers = new Headers(init.headers);
+	const method = (init.method ?? 'GET').toUpperCase();
+
+	if (init.body && !headers.has('Content-Type')) {
+		headers.set('Content-Type', 'application/json');
+	}
+	if (!['GET', 'HEAD', 'OPTIONS'].includes(method)) {
+		const csrfToken = document.cookie
+			.split('; ')
+			.find((cookie) => cookie.startsWith('sl_csrf='))
+			?.slice('sl_csrf='.length);
+		if (csrfToken) headers.set('X-CSRF-Token', decodeURIComponent(csrfToken));
+	}
+
+	return fetch(`/api/v1/auth${path}`, {
+		...init,
+		headers,
+		credentials: 'same-origin'
+	});
+}
+
+export async function problemDetail(response: Response): Promise<string> {
+	const body: unknown = await response.json();
+	if (
+		typeof body === 'object' &&
+		body !== null &&
+		'detail' in body &&
+		typeof body.detail === 'string' &&
+		body.detail.trim() !== ''
+	) {
+		return body.detail;
+	}
+	return `The request failed (${response.status}).`;
+}
