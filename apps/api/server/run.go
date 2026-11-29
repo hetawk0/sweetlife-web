@@ -16,6 +16,7 @@ import (
 	"github.com/hetawk0/sweetlife-web/apps/api/internal/email"
 	"github.com/hetawk0/sweetlife-web/apps/api/internal/httpapi"
 	"github.com/hetawk0/sweetlife-web/apps/api/internal/identity"
+	"github.com/hetawk0/sweetlife-web/apps/api/internal/inventory"
 	"github.com/hetawk0/sweetlife-web/apps/api/internal/notifications"
 	"github.com/hetawk0/sweetlife-web/apps/api/internal/products"
 	"github.com/hetawk0/sweetlife-web/apps/api/internal/website"
@@ -161,6 +162,19 @@ func Run() error {
 			return err
 		}
 		routes.Products = productHandler.Routes()
+		inventoryRepository, err := inventory.NewRepository(pool)
+		if err != nil {
+			return err
+		}
+		inventoryService, err := inventory.NewService(inventoryRepository)
+		if err != nil {
+			return err
+		}
+		inventoryHandler, err := inventory.NewHTTPHandler(authHandler, inventoryService)
+		if err != nil {
+			return err
+		}
+		routes.Inventory = inventoryHandler.Routes()
 	}
 
 	server := &http.Server{

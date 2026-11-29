@@ -13,7 +13,7 @@
 			platformRole?: string;
 			memberships: Membership[];
 		};
-		active: 'overview' | 'products' | 'profile' | 'setup' | 'accounting' | 'team';
+		active: 'overview' | 'products' | 'stock' | 'production' | 'profile' | 'setup' | 'accounting' | 'team';
 	}
 
 	let { session, active }: Props = $props();
@@ -83,7 +83,25 @@
 		<p class="mb-1 ml-2 mt-5 text-[0.62rem] font-bold tracking-[0.12em] text-nav-text/70 max-md:hidden">
 			OPERATIONS
 		</p>
-		{#each sections.filter((section) => session.memberships.some((membership) => section.roles.includes(membership.role))) as section}
+		{#if session.memberships.some((membership) => ['owner', 'manager', 'warehouse'].includes(membership.role))}
+			<a
+				href="/production#stock-overview"
+				class={active === 'stock' ? activeLinkClasses : idleLinkClasses}
+				aria-current={active === 'stock' ? 'page' : undefined}
+			>
+				<span class="w-6 text-center text-[0.64rem] font-bold" aria-hidden="true">ST</span>
+				<span>Stock</span>
+			</a>
+			<a
+				href="/production#production-records"
+				class={active === 'production' ? activeLinkClasses : idleLinkClasses}
+				aria-current={active === 'production' ? 'page' : undefined}
+			>
+				<span class="w-6 text-center text-[0.64rem] font-bold" aria-hidden="true">PR</span>
+				<span>Production</span>
+			</a>
+		{/if}
+		{#each sections.filter((section) => !['Stock', 'Production'].includes(section.name) && session.memberships.some((membership) => section.roles.includes(membership.role))) as section}
 			<div
 				class="flex min-h-10 items-center gap-3 rounded-lg px-3 text-sm text-nav-text/80 max-md:min-h-9 max-md:px-2 max-md:text-xs"
 				aria-disabled="true"

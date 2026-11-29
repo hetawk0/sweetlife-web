@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: Sweet Life API
   version: 1.0.0
-  description: Versioned API. Identity, business setup, the accounting ledger, and the company product catalogue are implemented. Production, stock movements, sales, and related water operations remain in progress.
+  description: Versioned API. Identity, business setup, the accounting ledger, company product catalogue, production recording, and approval-backed warehouse stock are implemented. Stock issues and adjustments, sales, agent settlement, and related water operations remain in progress.
 servers:
   - url: /
 paths:
@@ -136,6 +136,176 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Product" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "500": { $ref: "#/components/responses/Problem" }
+  /api/v1/companies/{companyID}/inventory/locations:
+    get:
+      operationId: listInventoryLocations
+      summary: List company warehouse locations
+      description: Requires stock.read. Results use stable name and ID cursor pagination.
+      tags: [Inventory]
+      security: [{ accessCookie: [] }]
+      parameters:
+        - $ref: "#/components/parameters/CompanyID"
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+        - { name: cursor, in: query, schema: { type: string, maxLength: 2048 } }
+        - { name: search, in: query, schema: { type: string, maxLength: 100 } }
+        - { name: status, in: query, schema: { type: string, enum: [active, inactive, all], default: active } }
+      responses:
+        "200":
+          description: The requested location page.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InventoryLocationPage" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "500": { $ref: "#/components/responses/Problem" }
+    post:
+      operationId: createInventoryLocation
+      summary: Create a warehouse location
+      description: Requires stock.adjust. The write is audited and requires an idempotency key.
+      tags: [Inventory]
+      security: [{ accessCookie: [] }]
+      parameters:
+        - $ref: "#/components/parameters/CompanyID"
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/Origin"
+        - $ref: "#/components/parameters/CSRF"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 120 }
+      responses:
+        "201":
+          description: The location was created.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InventoryLocation" }
+        "200":
+          description: The idempotency key replayed a completed creation.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InventoryLocation" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "500": { $ref: "#/components/responses/Problem" }
+  /api/v1/companies/{companyID}/inventory/balances:
+    get:
+      operationId: listInventoryBalances
+      summary: List stock balances at a warehouse location
+      description: Requires stock.read. Quantities are summed from the immutable movement ledger.
+      tags: [Inventory]
+      security: [{ accessCookie: [] }]
+      parameters:
+        - $ref: "#/components/parameters/CompanyID"
+        - { name: locationId, in: query, required: true, schema: { type: string, format: uuid } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+        - { name: cursor, in: query, schema: { type: string, maxLength: 2048 } }
+        - { name: search, in: query, schema: { type: string, maxLength: 100 } }
+        - { name: status, in: query, schema: { type: string, enum: [active, inactive, all], default: all } }
+      responses:
+        "200":
+          description: The requested balance page.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InventoryBalancePage" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "500": { $ref: "#/components/responses/Problem" }
+  /api/v1/companies/{companyID}/production-runs:
+    get:
+      operationId: listProductionRuns
+      summary: List production records
+      description: Requires stock.read. Results use production date and ID cursor pagination.
+      tags: [Production]
+      security: [{ accessCookie: [] }]
+      parameters:
+        - $ref: "#/components/parameters/CompanyID"
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+        - { name: cursor, in: query, schema: { type: string, maxLength: 2048 } }
+        - { name: locationId, in: query, schema: { type: string, format: uuid } }
+        - { name: search, in: query, schema: { type: string, maxLength: 100 } }
+        - { name: status, in: query, schema: { type: string, enum: [draft, approved, all], default: all } }
+      responses:
+        "200":
+          description: The requested production page.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProductionPage" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "500": { $ref: "#/components/responses/Problem" }
+    post:
+      operationId: createProductionRun
+      summary: Record production for approval
+      description: Requires production.record. A draft does not affect stock until approved.
+      tags: [Production]
+      security: [{ accessCookie: [] }]
+      parameters:
+        - $ref: "#/components/parameters/CompanyID"
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/Origin"
+        - $ref: "#/components/parameters/CSRF"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ProductionInput" }
+      responses:
+        "201":
+          description: The production draft was created.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProductionRun" }
+        "200":
+          description: The idempotency key replayed a completed creation.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProductionRun" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "500": { $ref: "#/components/responses/Problem" }
+  /api/v1/companies/{companyID}/production-runs/{runID}/approval:
+    post:
+      operationId: approveProductionRun
+      summary: Approve a production record and post its stock movements
+      description: Requires production.approve. The approval and stock movements commit in one transaction.
+      tags: [Production]
+      security: [{ accessCookie: [] }]
+      parameters:
+        - $ref: "#/components/parameters/CompanyID"
+        - name: runID
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/Origin"
+        - $ref: "#/components/parameters/CSRF"
+      responses:
+        "200":
+          description: The production record was approved.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProductionRun" }
         "400": { $ref: "#/components/responses/Problem" }
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
@@ -1460,6 +1630,86 @@ components:
         priceLrdMinor: { type: [integer, "null"], minimum: 0, maximum: 9000000000000000 }
         unitCostMinor: { type: [integer, "null"], minimum: 0, maximum: 9000000000000000 }
         isActive: { type: boolean }
+    InventoryLocation:
+      type: object
+      required: [id, name, isActive]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string, maxLength: 120 }
+        isActive: { type: boolean }
+    InventoryBalance:
+      type: object
+      required: [productId, sku, productName, unit, quantityOnHand]
+      properties:
+        productId: { type: string, format: uuid }
+        sku: { type: string }
+        productName: { type: string }
+        unit: { type: string }
+        quantityOnHand: { type: integer, format: int64 }
+    ProductionRun:
+      type: object
+      required: [id, productId, productSku, productName, locationId, locationName, productionDate, quantityProduced, quantityWasted, responsiblePerson, status, createdBy, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        productId: { type: string, format: uuid }
+        productSku: { type: string }
+        productName: { type: string }
+        locationId: { type: string, format: uuid }
+        locationName: { type: string }
+        productionDate: { type: string, format: date }
+        quantityProduced: { type: integer, format: int64, minimum: 1 }
+        quantityWasted: { type: integer, format: int64, minimum: 0 }
+        wasteReason: { type: string, maxLength: 500 }
+        batchReference: { type: string, maxLength: 120 }
+        responsiblePerson: { type: string, maxLength: 160 }
+        notes: { type: string, maxLength: 2000 }
+        status: { type: string, enum: [draft, approved] }
+        createdBy: { type: string, format: uuid }
+        approvedBy: { type: string, format: uuid }
+        approvedAt: { type: string, format: date-time }
+        createdAt: { type: string, format: date-time }
+    InventoryLocationPage:
+      type: object
+      required: [items, page, totalCount]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/InventoryLocation" }
+        page: { $ref: "#/components/schemas/PageInfo" }
+        totalCount: { type: integer, minimum: 0 }
+    InventoryBalancePage:
+      type: object
+      required: [items, page, totalCount, locationId]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/InventoryBalance" }
+        page: { $ref: "#/components/schemas/PageInfo" }
+        totalCount: { type: integer, minimum: 0 }
+        locationId: { type: string, format: uuid }
+    ProductionPage:
+      type: object
+      required: [items, page, totalCount]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/ProductionRun" }
+        page: { $ref: "#/components/schemas/PageInfo" }
+        totalCount: { type: integer, minimum: 0 }
+    ProductionInput:
+      type: object
+      additionalProperties: false
+      required: [productId, locationId, productionDate, quantityProduced, quantityWasted, responsiblePerson]
+      properties:
+        productId: { type: string, format: uuid }
+        locationId: { type: string, format: uuid }
+        productionDate: { type: string, format: date }
+        quantityProduced: { type: integer, format: int64, minimum: 1, maximum: 1000000000 }
+        quantityWasted: { type: integer, format: int64, minimum: 0, maximum: 1000000000 }
+        wasteReason: { type: string, maxLength: 500, description: Required when quantityWasted is greater than zero. }
+        batchReference: { type: string, maxLength: 120 }
+        responsiblePerson: { type: string, minLength: 1, maxLength: 160 }
+        notes: { type: string, maxLength: 2000 }
     AccountCreateInput:
       type: object
       required: [code, name, type, normalBalance]

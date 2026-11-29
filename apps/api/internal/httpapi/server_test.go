@@ -269,6 +269,41 @@ func TestProductHandlersTakePrecedenceOverCompanyFallback(t *testing.T) {
 	}
 }
 
+func TestInventoryHandlersTakePrecedenceOverCompanyFallback(t *testing.T) {
+	t.Parallel()
+
+	companyHandler := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "company fallback", http.StatusNotFound)
+	})
+	inventoryHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Inventory-Path", r.URL.Path)
+		w.WriteHeader(http.StatusNoContent)
+	})
+	site := website.NewWithFS(fstest.MapFS{
+		"pages/index.html": &fstest.MapFile{Data: []byte("<html>Sweet Life</html>")},
+	})
+	for _, test := range []struct {
+		method string
+		path   string
+	}{
+		{http.MethodGet, "/api/v1/companies/test/inventory/locations"},
+		{http.MethodPost, "/api/v1/companies/test/inventory/locations"},
+		{http.MethodGet, "/api/v1/companies/test/inventory/balances"},
+		{http.MethodGet, "/api/v1/companies/test/production-runs"},
+		{http.MethodPost, "/api/v1/companies/test/production-runs"},
+		{http.MethodPost, "/api/v1/companies/test/production-runs/run-id/approval"},
+	} {
+		response := httptest.NewRecorder()
+		NewServer(nil, site, APIHandlers{
+			Companies: companyHandler,
+			Inventory: inventoryHandler,
+		}).ServeHTTP(response, httptest.NewRequest(test.method, test.path, nil))
+		if response.Code != http.StatusNoContent || response.Header().Get("X-Inventory-Path") != test.path {
+			t.Fatalf("inventory route %s %s status = %d", test.method, test.path, response.Code)
+		}
+	}
+}
+
 func TestMutationHookRunsOnlyAfterAPIWriteRequests(t *testing.T) {
 	var dispatches int
 	response := &commitTrackingResponseWriter{header: make(http.Header)}
