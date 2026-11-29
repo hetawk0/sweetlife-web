@@ -10,10 +10,12 @@ import (
 )
 
 type testStore struct {
-	createLocationCalls int
-	createRunCalls      int
-	locationWrite       string
-	productionWrite     productionWrite
+	createLocationCalls   int
+	createRunCalls        int
+	createAdjustmentCalls int
+	locationWrite         string
+	productionWrite       productionWrite
+	adjustmentWrite       stockAdjustmentWrite
 }
 
 func (store *testStore) ListLocations(
@@ -79,6 +81,41 @@ func (*testStore) ApproveProductionRun(
 	context.Context, string, string, string, string, string, string,
 ) (ProductionRun, error) {
 	return ProductionRun{Status: "approved"}, nil
+}
+
+func (*testStore) ListStockAdjustments(
+	_ context.Context, _ string, cursor *stockAdjustmentCursor, _, _, _, _ string, _ int,
+) ([]StockAdjustment, error) {
+	first := StockAdjustment{ID: "10000000-0000-4000-8000-000000000001", AdjustmentDate: "2026-11-30"}
+	second := StockAdjustment{ID: "10000000-0000-4000-8000-000000000002", AdjustmentDate: "2026-11-29"}
+	if cursor == nil {
+		return []StockAdjustment{first, second}, nil
+	}
+	return []StockAdjustment{second}, nil
+}
+
+func (*testStore) CountStockAdjustments(context.Context, string, string, string, string, string) (int, error) {
+	return 2, nil
+}
+
+func (*testStore) GetStockAdjustment(context.Context, string, string) (StockAdjustment, error) {
+	return StockAdjustment{Status: "draft"}, nil
+}
+
+func (store *testStore) CreateStockAdjustment(
+	_ context.Context,
+	_, _, _, _, _ string,
+	write stockAdjustmentWrite,
+) (StockAdjustment, error) {
+	store.createAdjustmentCalls++
+	store.adjustmentWrite = write
+	return StockAdjustment{Status: "draft", AdjustmentDate: write.AdjustmentDate.Format("2006-01-02")}, nil
+}
+
+func (*testStore) ApproveStockAdjustment(
+	context.Context, string, string, string, string, string, string,
+) (StockAdjustment, error) {
+	return StockAdjustment{Status: "approved"}, nil
 }
 
 func TestLocationCursorPaginationIsBoundToFilters(t *testing.T) {
@@ -173,5 +210,78 @@ func TestLocationNameIsTrimmedBeforeStorage(t *testing.T) {
 	if err != nil || location.Name != "Main warehouse" || store.locationWrite != "Main warehouse" {
 		t.Fatalf("create normalized location = %#v, stored name %q, error %v",
 			location, store.locationWrite, err)
+	}
+}
+
+func TestStockAdjustmentInputValidationAndNormalization(t *testing.T) {
+	store := &testStore{}
+	service, err := NewService(store)
+	if err != nil {
+		t.Fatalf("create inventory service: %v", err)
+	}
+	companyID, actorID := uuid.NewString(), uuid.NewString()
+	productID, locationID := uuid.NewString(), uuid.NewString()
+	invalid := []StockAdjustmentInput{
+		{ProductID: productID, LocationID: locationID, AdjustmentDate: "2026-02-31",
+			QuantityDelta: -1, Reason: "Count variance"},
+		{ProductID: productID, LocationID: locationID, AdjustmentDate: "2026-11-30",
+			QuantityDelta: 0, Reason: "Count variance"},
+		{ProductID: productID, LocationID: locationID, AdjustmentDate: "2026-11-30",
+			QuantityDelta: maxQuantity + 1, Reason: "Count variance"},
+		{ProductID: productID, LocationID: locationID, AdjustmentDate: "2026-11-30",
+			QuantityDelta: 1, Reason: "  "},
+	}
+	for _, input := range invalid {
+		if _, err := service.CreateStockAdjustment(
+			context.Background(), companyID, actorID, "adjustment-invalid", "", input,
+		); !errors.Is(err, ErrInvalidRequest) {
+			t.Fatalf("invalid stock adjustment input error = %v", err)
+		}
+	}
+	if store.createAdjustmentCalls != 0 {
+		t.Fatal("invalid stock adjustment reached storage")
+	}
+
+	adjustment, err := service.CreateStockAdjustment(
+		context.Background(), companyID, actorID, "adjustment-valid", "",
+		StockAdjustmentInput{
+			ProductID: productID, LocationID: locationID, AdjustmentDate: "2026-11-30",
+			QuantityDelta: -3, Reason: "  Physical count variance  ",
+		},
+	)
+	if err != nil || adjustment.Status != "draft" || store.createAdjustmentCalls != 1 {
+		t.Fatalf("create valid stock adjustment = %#v, error %v", adjustment, err)
+	}
+	if store.adjustmentWrite.Reason != "Physical count variance" ||
+		store.adjustmentWrite.QuantityDelta != -3 ||
+		store.adjustmentWrite.ProductID != productID ||
+		store.adjustmentWrite.LocationID != locationID {
+		t.Fatalf("normalized stock adjustment write = %#v", store.adjustmentWrite)
+	}
+}
+
+func TestStockAdjustmentCursorPaginationIsBoundToFilters(t *testing.T) {
+	service, err := NewService(&testStore{})
+	if err != nil {
+		t.Fatalf("create inventory service: %v", err)
+	}
+	companyID := uuid.NewString()
+	first, err := service.ListStockAdjustments(context.Background(), companyID, StockAdjustmentQuery{
+		Page: httpapi.PageQuery{Limit: 1}, Status: "draft",
+	})
+	if err != nil || len(first.Items) != 1 || first.TotalCount != 2 || first.Page.NextCursor == nil {
+		t.Fatalf("first adjustment page = %#v, error %v", first, err)
+	}
+	second, err := service.ListStockAdjustments(context.Background(), companyID, StockAdjustmentQuery{
+		Page: httpapi.PageQuery{Limit: 1, Cursor: *first.Page.NextCursor}, Status: "draft",
+	})
+	if err != nil || len(second.Items) != 1 ||
+		second.Items[0].ID == first.Items[0].ID || second.Page.NextCursor != nil {
+		t.Fatalf("second adjustment page = %#v, error %v", second, err)
+	}
+	if _, err := service.ListStockAdjustments(context.Background(), companyID, StockAdjustmentQuery{
+		Page: httpapi.PageQuery{Limit: 1, Cursor: *first.Page.NextCursor}, Search: "different", Status: "draft",
+	}); !errors.Is(err, ErrInvalidRequest) {
+		t.Fatalf("adjustment cursor filter mismatch error = %v", err)
 	}
 }

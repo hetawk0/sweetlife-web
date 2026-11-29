@@ -20,12 +20,13 @@ import (
 const maxQuantity int64 = 1_000_000_000
 
 var (
-	ErrInvalidRequest   = errors.New("invalid inventory request")
-	ErrNotFound         = errors.New("inventory resource not found")
-	ErrLocationConflict = errors.New("inventory location already exists")
-	ErrConflict         = errors.New("inventory operation conflicts with current state")
-	ErrIdempotency      = errors.New("idempotency key was reused with a different request")
-	idempotencyPattern  = regexp.MustCompile(`^[A-Za-z0-9._:-]{8,200}$`)
+	ErrInvalidRequest    = errors.New("invalid inventory request")
+	ErrNotFound          = errors.New("inventory resource not found")
+	ErrLocationConflict  = errors.New("inventory location already exists")
+	ErrConflict          = errors.New("inventory operation conflicts with current state")
+	ErrInsufficientStock = errors.New("stock adjustment would exceed available quantity")
+	ErrIdempotency       = errors.New("idempotency key was reused with a different request")
+	idempotencyPattern   = regexp.MustCompile(`^[A-Za-z0-9._:-]{8,200}$`)
 )
 
 type Location struct {
@@ -65,6 +66,24 @@ type ProductionRun struct {
 	Created           bool       `json:"-"`
 }
 
+type StockAdjustment struct {
+	ID             string     `json:"id"`
+	ProductID      string     `json:"productId"`
+	ProductSKU     string     `json:"productSku"`
+	ProductName    string     `json:"productName"`
+	LocationID     string     `json:"locationId"`
+	LocationName   string     `json:"locationName"`
+	AdjustmentDate string     `json:"adjustmentDate"`
+	QuantityDelta  int64      `json:"quantityDelta"`
+	Reason         string     `json:"reason"`
+	Status         string     `json:"status"`
+	CreatedBy      string     `json:"createdBy"`
+	ApprovedBy     *string    `json:"approvedBy,omitempty"`
+	ApprovedAt     *time.Time `json:"approvedAt,omitempty"`
+	CreatedAt      time.Time  `json:"createdAt"`
+	Created        bool       `json:"-"`
+}
+
 type LocationPage struct {
 	Items      []Location       `json:"items"`
 	Page       httpapi.PageInfo `json:"page"`
@@ -84,8 +103,22 @@ type ProductionPage struct {
 	TotalCount int              `json:"totalCount"`
 }
 
+type StockAdjustmentPage struct {
+	Items      []StockAdjustment `json:"items"`
+	Page       httpapi.PageInfo  `json:"page"`
+	TotalCount int               `json:"totalCount"`
+}
+
 type LocationInput struct {
 	Name string `json:"name"`
+}
+
+type StockAdjustmentInput struct {
+	ProductID      string `json:"productId"`
+	LocationID     string `json:"locationId"`
+	AdjustmentDate string `json:"adjustmentDate"`
+	QuantityDelta  int64  `json:"quantityDelta"`
+	Reason         string `json:"reason"`
 }
 
 type ProductionInput struct {
@@ -120,6 +153,14 @@ type ProductionQuery struct {
 	Status     string
 }
 
+type StockAdjustmentQuery struct {
+	Page       httpapi.PageQuery
+	LocationID string
+	ProductID  string
+	Search     string
+	Status     string
+}
+
 type locationCursor struct {
 	Name   string `json:"name"`
 	ID     string `json:"id"`
@@ -143,6 +184,15 @@ type productionCursor struct {
 	LocationID string `json:"locationId"`
 }
 
+type stockAdjustmentCursor struct {
+	Date       string `json:"date"`
+	ID         string `json:"id"`
+	Search     string `json:"search"`
+	Status     string `json:"status"`
+	LocationID string `json:"locationId"`
+	ProductID  string `json:"productId"`
+}
+
 type productionWrite struct {
 	ProductID         string
 	LocationID        string
@@ -155,6 +205,14 @@ type productionWrite struct {
 	Notes             *string
 }
 
+type stockAdjustmentWrite struct {
+	ProductID      string
+	LocationID     string
+	AdjustmentDate time.Time
+	QuantityDelta  int64
+	Reason         string
+}
+
 type Store interface {
 	ListLocations(context.Context, string, *locationCursor, string, string, int) ([]Location, error)
 	CountLocations(context.Context, string, string, string) (int, error)
@@ -165,6 +223,11 @@ type Store interface {
 	CountProductionRuns(context.Context, string, string, string, string) (int, error)
 	CreateProductionRun(context.Context, string, string, string, string, string, productionWrite) (ProductionRun, error)
 	ApproveProductionRun(context.Context, string, string, string, string, string, string) (ProductionRun, error)
+	ListStockAdjustments(context.Context, string, *stockAdjustmentCursor, string, string, string, string, int) ([]StockAdjustment, error)
+	CountStockAdjustments(context.Context, string, string, string, string, string) (int, error)
+	GetStockAdjustment(context.Context, string, string) (StockAdjustment, error)
+	CreateStockAdjustment(context.Context, string, string, string, string, string, stockAdjustmentWrite) (StockAdjustment, error)
+	ApproveStockAdjustment(context.Context, string, string, string, string, string, string) (StockAdjustment, error)
 }
 
 type Service struct {
@@ -446,9 +509,173 @@ func (service *Service) ApproveProductionRun(
 	return service.store.ApproveProductionRun(ctx, companyID, actorID, id, key, requestID, hash(payload))
 }
 
+func (service *Service) ListStockAdjustments(
+	ctx context.Context,
+	companyID string,
+	query StockAdjustmentQuery,
+) (StockAdjustmentPage, error) {
+	if !validCompanyPage(companyID, query.Page.Limit) {
+		return StockAdjustmentPage{}, ErrInvalidRequest
+	}
+	locationID, err := optionalUUID(query.LocationID)
+	if err != nil {
+		return StockAdjustmentPage{}, err
+	}
+	productID, err := optionalUUID(query.ProductID)
+	if err != nil {
+		return StockAdjustmentPage{}, err
+	}
+	search, err := normalizeSearch(query.Search)
+	if err != nil {
+		return StockAdjustmentPage{}, err
+	}
+	status, err := normalizeStatus(query.Status, "all", "draft", "approved")
+	if err != nil {
+		return StockAdjustmentPage{}, err
+	}
+	cursor, err := decodeCursor[stockAdjustmentCursor](query.Page.Cursor)
+	if err != nil || cursor != nil &&
+		(cursor.Search != search || cursor.Status != status ||
+			cursor.LocationID != locationID || cursor.ProductID != productID ||
+			cursor.Date == "" || !isUUID(cursor.ID)) {
+		return StockAdjustmentPage{}, ErrInvalidRequest
+	}
+	if cursor != nil {
+		date, err := time.Parse("2006-01-02", cursor.Date)
+		if err != nil || date.Format("2006-01-02") != cursor.Date {
+			return StockAdjustmentPage{}, ErrInvalidRequest
+		}
+	}
+	count, err := service.store.CountStockAdjustments(
+		ctx, companyID, locationID, productID, search, status,
+	)
+	if err != nil {
+		return StockAdjustmentPage{}, err
+	}
+	items, err := service.store.ListStockAdjustments(
+		ctx, companyID, cursor, locationID, productID, search, status, query.Page.Limit+1,
+	)
+	if err != nil {
+		return StockAdjustmentPage{}, err
+	}
+	next := (*string)(nil)
+	if len(items) > query.Page.Limit {
+		items = items[:query.Page.Limit]
+		encoded, err := encodeCursor(stockAdjustmentCursor{
+			Date: items[len(items)-1].AdjustmentDate, ID: items[len(items)-1].ID,
+			Search: search, Status: status, LocationID: locationID, ProductID: productID,
+		})
+		if err != nil {
+			return StockAdjustmentPage{}, err
+		}
+		next = &encoded
+	}
+	if items == nil {
+		items = []StockAdjustment{}
+	}
+	return StockAdjustmentPage{
+		Items: items, Page: httpapi.PageInfo{Limit: query.Page.Limit, NextCursor: next}, TotalCount: count,
+	}, nil
+}
+
+func (service *Service) GetStockAdjustment(
+	ctx context.Context,
+	companyID, adjustmentID string,
+) (StockAdjustment, error) {
+	company, err := uuid.Parse(companyID)
+	if err != nil {
+		return StockAdjustment{}, ErrInvalidRequest
+	}
+	id, err := parseUUID(adjustmentID)
+	if err != nil {
+		return StockAdjustment{}, err
+	}
+	return service.store.GetStockAdjustment(ctx, company.String(), id)
+}
+
+func (service *Service) CreateStockAdjustment(
+	ctx context.Context,
+	companyID, actorID, key, requestID string,
+	input StockAdjustmentInput,
+) (StockAdjustment, error) {
+	company, err := uuid.Parse(companyID)
+	if err != nil {
+		return StockAdjustment{}, ErrInvalidRequest
+	}
+	actor, err := uuid.Parse(actorID)
+	if err != nil {
+		return StockAdjustment{}, ErrInvalidRequest
+	}
+	productID, err := parseUUID(input.ProductID)
+	if err != nil {
+		return StockAdjustment{}, err
+	}
+	locationID, err := parseUUID(input.LocationID)
+	if err != nil {
+		return StockAdjustment{}, err
+	}
+	date, err := time.Parse("2006-01-02", input.AdjustmentDate)
+	if err != nil || date.Format("2006-01-02") != input.AdjustmentDate {
+		return StockAdjustment{}, ErrInvalidRequest
+	}
+	input.Reason = strings.TrimSpace(input.Reason)
+	if !idempotencyPattern.MatchString(key) || input.QuantityDelta == 0 ||
+		input.QuantityDelta < -maxQuantity || input.QuantityDelta > maxQuantity ||
+		!validText(input.Reason, 500) {
+		return StockAdjustment{}, ErrInvalidRequest
+	}
+	write := stockAdjustmentWrite{
+		ProductID: productID, LocationID: locationID, AdjustmentDate: date,
+		QuantityDelta: input.QuantityDelta, Reason: input.Reason,
+	}
+	payload, err := json.Marshal(struct {
+		Operation string               `json:"operation"`
+		Write     stockAdjustmentWrite `json:"write"`
+	}{"stock-adjustment.create", write})
+	if err != nil {
+		return StockAdjustment{}, fmt.Errorf("encode stock adjustment: %w", err)
+	}
+	return service.store.CreateStockAdjustment(
+		ctx, company.String(), actor.String(), key, requestID, hash(payload), write,
+	)
+}
+
+func (service *Service) ApproveStockAdjustment(
+	ctx context.Context,
+	companyID, actorID, adjustmentID, key, requestID string,
+) (StockAdjustment, error) {
+	if _, err := uuid.Parse(companyID); err != nil {
+		return StockAdjustment{}, ErrInvalidRequest
+	}
+	if _, err := uuid.Parse(actorID); err != nil {
+		return StockAdjustment{}, ErrInvalidRequest
+	}
+	id, err := parseUUID(adjustmentID)
+	if err != nil || !idempotencyPattern.MatchString(key) {
+		return StockAdjustment{}, ErrInvalidRequest
+	}
+	payload, err := json.Marshal(struct {
+		Operation    string `json:"operation"`
+		AdjustmentID string `json:"adjustmentId"`
+	}{"stock-adjustment.approve", id})
+	if err != nil {
+		return StockAdjustment{}, fmt.Errorf("encode stock adjustment approval: %w", err)
+	}
+	return service.store.ApproveStockAdjustment(
+		ctx, companyID, actorID, id, key, requestID, hash(payload),
+	)
+}
+
 func validCompanyPage(companyID string, limit int) bool {
 	_, err := uuid.Parse(companyID)
 	return err == nil && limit >= 1 && limit <= httpapi.MaxExtendedPageLimit
+}
+
+func optionalUUID(value string) (string, error) {
+	if strings.TrimSpace(value) == "" {
+		return "", nil
+	}
+	return parseUUID(value)
 }
 
 func normalizeSearch(value string) (string, error) {

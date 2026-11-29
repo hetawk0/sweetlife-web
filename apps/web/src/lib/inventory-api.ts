@@ -35,6 +35,23 @@ export interface ProductionRun {
 	createdAt: string;
 }
 
+export interface StockAdjustment {
+	id: string;
+	productId: string;
+	productSku: string;
+	productName: string;
+	locationId: string;
+	locationName: string;
+	adjustmentDate: string;
+	quantityDelta: number;
+	reason: string;
+	status: 'draft' | 'approved';
+	createdBy: string;
+	approvedBy?: string;
+	approvedAt?: string;
+	createdAt: string;
+}
+
 export interface InventoryPage<T> {
 	items: T[];
 	page: { limit: number; nextCursor: string | null };
@@ -54,11 +71,20 @@ export interface ProductionInput {
 	notes: string;
 }
 
+export interface StockAdjustmentInput {
+	productId: string;
+	locationId: string;
+	adjustmentDate: string;
+	quantityDelta: number;
+	reason: string;
+}
+
 export interface InventoryFilters {
 	search: string;
 	status: string;
 	limit: number;
 	locationId?: string;
+	productId?: string;
 }
 
 export async function listInventoryLocations(
@@ -152,6 +178,63 @@ export async function approveProductionRun(
 	return result;
 }
 
+export async function listStockAdjustments(
+	companyId: string,
+	filters: InventoryFilters,
+	cursor?: string
+): Promise<InventoryPage<StockAdjustment>> {
+	const result = await readPage(
+		`/companies/${encodeURIComponent(companyId)}/inventory/adjustments`,
+		filters,
+		cursor
+	);
+	if (!isInventoryPage(result, isStockAdjustment)) {
+		throw new Error('The stock adjustment list could not be read.');
+	}
+	return result;
+}
+
+export async function getStockAdjustment(
+	companyId: string,
+	adjustmentId: string
+): Promise<StockAdjustment> {
+	const result = await readResource(
+		`/companies/${encodeURIComponent(companyId)}/inventory/adjustments/${encodeURIComponent(adjustmentId)}`
+	);
+	if (!isStockAdjustment(result)) throw new Error('The stock adjustment could not be read.');
+	return result;
+}
+
+export async function createStockAdjustment(
+	companyId: string,
+	input: StockAdjustmentInput,
+	idempotencyKey: string
+): Promise<StockAdjustment> {
+	const result = await write(
+		`/companies/${encodeURIComponent(companyId)}/inventory/adjustments`,
+		'POST',
+		input,
+		idempotencyKey
+	);
+	if (!isStockAdjustment(result)) throw new Error('The saved stock adjustment could not be read.');
+	return result;
+}
+
+export async function approveStockAdjustment(
+	companyId: string,
+	adjustmentId: string,
+	idempotencyKey: string
+): Promise<StockAdjustment> {
+	const result = await write(
+		`/companies/${encodeURIComponent(companyId)}/inventory/adjustments/${encodeURIComponent(adjustmentId)}/approval`,
+		'POST',
+		undefined,
+		idempotencyKey
+	);
+	if (!isStockAdjustment(result)) throw new Error('The approved stock adjustment could not be read.');
+	return result;
+}
+
 async function readPage(
 	path: string,
 	filters: InventoryFilters,
@@ -163,8 +246,15 @@ async function readPage(
 	});
 	if (filters.search) params.set('search', filters.search);
 	if (filters.locationId) params.set('locationId', filters.locationId);
+	if (filters.productId) params.set('productId', filters.productId);
 	if (cursor) params.set('cursor', cursor);
 	const response = await companyFetch(`${path}?${params}`);
+	if (!response.ok) throw new Error(await problemDetail(response));
+	return response.json();
+}
+
+async function readResource(path: string): Promise<unknown> {
+	const response = await companyFetch(path);
 	if (!response.ok) throw new Error(await problemDetail(response));
 	return response.json();
 }
@@ -208,6 +298,39 @@ function isInventoryPage<T>(
 		typeof value.totalCount === 'number' &&
 		Number.isSafeInteger(value.totalCount) &&
 		value.totalCount >= 0
+	);
+}
+
+function isStockAdjustment(value: unknown): value is StockAdjustment {
+	return (
+		typeof value === 'object' &&
+		value !== null &&
+		'id' in value &&
+		typeof value.id === 'string' &&
+		'productId' in value &&
+		typeof value.productId === 'string' &&
+		'productSku' in value &&
+		typeof value.productSku === 'string' &&
+		'productName' in value &&
+		typeof value.productName === 'string' &&
+		'locationId' in value &&
+		typeof value.locationId === 'string' &&
+		'locationName' in value &&
+		typeof value.locationName === 'string' &&
+		'adjustmentDate' in value &&
+		typeof value.adjustmentDate === 'string' &&
+		'quantityDelta' in value &&
+		typeof value.quantityDelta === 'number' &&
+		Number.isSafeInteger(value.quantityDelta) &&
+		value.quantityDelta !== 0 &&
+		'reason' in value &&
+		typeof value.reason === 'string' &&
+		'status' in value &&
+		(value.status === 'draft' || value.status === 'approved') &&
+		'createdBy' in value &&
+		typeof value.createdBy === 'string' &&
+		'createdAt' in value &&
+		typeof value.createdAt === 'string'
 	);
 }
 

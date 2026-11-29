@@ -227,6 +227,115 @@ paths:
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
         "500": { $ref: "#/components/responses/Problem" }
+  /api/v1/companies/{companyID}/inventory/adjustments:
+    get:
+      operationId: listStockAdjustments
+      summary: Search and list stock adjustment requests
+      description: Requires stock.read. Results use stable adjustment-date and ID cursor pagination.
+      tags: [Inventory]
+      security: [{ accessCookie: [] }]
+      parameters:
+        - $ref: "#/components/parameters/CompanyID"
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+        - { name: cursor, in: query, schema: { type: string, maxLength: 2048 } }
+        - { name: locationId, in: query, schema: { type: string, format: uuid } }
+        - { name: productId, in: query, schema: { type: string, format: uuid } }
+        - { name: search, in: query, description: Matches SKU, product, location, or reason., schema: { type: string, maxLength: 100 } }
+        - { name: status, in: query, schema: { type: string, enum: [draft, approved, all], default: all } }
+      responses:
+        "200":
+          description: The matching stock adjustment page.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StockAdjustmentPage" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "500": { $ref: "#/components/responses/Problem" }
+    post:
+      operationId: createStockAdjustment
+      summary: Record a stock adjustment request for approval
+      description: Requires stock.adjust. The draft is audited and does not change stock until approved.
+      tags: [Inventory]
+      security: [{ accessCookie: [] }]
+      parameters:
+        - $ref: "#/components/parameters/CompanyID"
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/Origin"
+        - $ref: "#/components/parameters/CSRF"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/StockAdjustmentInput" }
+      responses:
+        "201":
+          description: The adjustment request was created.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StockAdjustment" }
+        "200":
+          description: The idempotency key replayed a completed creation.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StockAdjustment" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "500": { $ref: "#/components/responses/Problem" }
+  /api/v1/companies/{companyID}/inventory/adjustments/{adjustmentID}:
+    get:
+      operationId: getStockAdjustment
+      summary: Get a company-scoped stock adjustment request
+      tags: [Inventory]
+      security: [{ accessCookie: [] }]
+      parameters:
+        - $ref: "#/components/parameters/CompanyID"
+        - name: adjustmentID
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: The stock adjustment request.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StockAdjustment" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "500": { $ref: "#/components/responses/Problem" }
+  /api/v1/companies/{companyID}/inventory/adjustments/{adjustmentID}/approval:
+    post:
+      operationId: approveStockAdjustment
+      summary: Approve an adjustment and post its stock movement
+      description: Requires stock.adjust. The approval, non-negative quantity check, stock movement, and audit event are atomic.
+      tags: [Inventory]
+      security: [{ accessCookie: [] }]
+      parameters:
+        - $ref: "#/components/parameters/CompanyID"
+        - name: adjustmentID
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/Origin"
+        - $ref: "#/components/parameters/CSRF"
+      responses:
+        "200":
+          description: The adjustment was approved and posted.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StockAdjustment" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "500": { $ref: "#/components/responses/Problem" }
   /api/v1/companies/{companyID}/production-runs:
     get:
       operationId: listProductionRuns
@@ -1698,6 +1807,24 @@ components:
         approvedBy: { type: string, format: uuid }
         approvedAt: { type: string, format: date-time }
         createdAt: { type: string, format: date-time }
+    StockAdjustment:
+      type: object
+      required: [id, productId, productSku, productName, locationId, locationName, adjustmentDate, quantityDelta, reason, status, createdBy, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        productId: { type: string, format: uuid }
+        productSku: { type: string }
+        productName: { type: string }
+        locationId: { type: string, format: uuid }
+        locationName: { type: string }
+        adjustmentDate: { type: string, format: date }
+        quantityDelta: { type: integer, format: int64, minimum: -1000000000, maximum: 1000000000, description: Must not be zero. }
+        reason: { type: string, minLength: 1, maxLength: 500 }
+        status: { type: string, enum: [draft, approved] }
+        createdBy: { type: string, format: uuid }
+        approvedBy: { type: string, format: uuid }
+        approvedAt: { type: string, format: date-time }
+        createdAt: { type: string, format: date-time }
     InventoryLocationPage:
       type: object
       required: [items, page, totalCount]
@@ -1726,6 +1853,25 @@ components:
           items: { $ref: "#/components/schemas/ProductionRun" }
         page: { $ref: "#/components/schemas/PageInfo" }
         totalCount: { type: integer, minimum: 0 }
+    StockAdjustmentPage:
+      type: object
+      required: [items, page, totalCount]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/StockAdjustment" }
+        page: { $ref: "#/components/schemas/PageInfo" }
+        totalCount: { type: integer, minimum: 0 }
+    StockAdjustmentInput:
+      type: object
+      additionalProperties: false
+      required: [productId, locationId, adjustmentDate, quantityDelta, reason]
+      properties:
+        productId: { type: string, format: uuid }
+        locationId: { type: string, format: uuid }
+        adjustmentDate: { type: string, format: date }
+        quantityDelta: { type: integer, format: int64, minimum: -1000000000, maximum: 1000000000, description: Must not be zero. }
+        reason: { type: string, minLength: 1, maxLength: 500 }
     ProductionInput:
       type: object
       additionalProperties: false

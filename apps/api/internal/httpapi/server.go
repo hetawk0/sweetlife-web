@@ -59,6 +59,9 @@ func NewServer(database Database, site http.Handler, routes APIHandlers) http.Ha
 	if routes.Inventory != nil {
 		mux.Handle("/api/v1/companies/{companyID}/inventory/locations", routes.Inventory)
 		mux.Handle("/api/v1/companies/{companyID}/inventory/balances", routes.Inventory)
+		mux.Handle("/api/v1/companies/{companyID}/inventory/adjustments", routes.Inventory)
+		mux.Handle("/api/v1/companies/{companyID}/inventory/adjustments/{adjustmentID}", routes.Inventory)
+		mux.Handle("/api/v1/companies/{companyID}/inventory/adjustments/{adjustmentID}/approval", routes.Inventory)
 		mux.Handle("/api/v1/companies/{companyID}/production-runs", routes.Inventory)
 		mux.Handle("/api/v1/companies/{companyID}/production-runs/{runID}/approval", routes.Inventory)
 	}

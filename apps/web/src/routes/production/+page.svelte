@@ -4,6 +4,7 @@
 	import ProductionRecorder from '../../lib/components/inventory/ProductionRecorder.svelte';
 	import ProductionRunDirectory from '../../lib/components/inventory/ProductionRunDirectory.svelte';
 	import StockBalances from '../../lib/components/inventory/StockBalances.svelte';
+	import StockAdjustmentManager from '../../lib/components/inventory/StockAdjustmentManager.svelte';
 	import WorkspaceSidebar from '../../lib/components/WorkspaceSidebar.svelte';
 	import { currentSessionResponse, problemDetail } from '../../lib/auth-api';
 	import {
@@ -90,6 +91,9 @@
 		membership !== null && ['owner', 'manager', 'warehouse'].includes(membership.role)
 	);
 	let canApproveProduction = $derived(
+		membership !== null && ['owner', 'manager'].includes(membership.role)
+	);
+	let canManageStockAdjustments = $derived(
 		membership !== null && ['owner', 'manager'].includes(membership.role)
 	);
 
@@ -423,6 +427,12 @@
 		return result !== null;
 	}
 
+	async function stockAdjustmentApproved() {
+		if (!(await refreshBalances())) {
+			throw new Error('The adjustment was approved, but the stock balance could not be refreshed.');
+		}
+	}
+
 	function currentBalanceFilters() {
 		return { search: appliedBalanceSearch, status: appliedBalanceStatus, limit: appliedBalancePageSize };
 	}
@@ -560,6 +570,26 @@
 						</section>
 					{/if}
 				</div>
+
+				{#if membership}
+					<div class="mb-5">
+						{#key `${membership.companyId}:${selectedLocationId}`}
+							<StockAdjustmentManager
+								companyId={membership.companyId}
+								{products}
+								{locations}
+								{selectedLocationId}
+								productsHasMore={productCursor !== null}
+								locationsHasMore={locationCursor !== null}
+								loadingSetup={loadingSetup}
+								canManage={canManageStockAdjustments}
+								onLoadMoreProducts={() => void loadMoreProducts()}
+								onLoadMoreLocations={() => void loadMoreLocations()}
+								onApproved={stockAdjustmentApproved}
+							/>
+						{/key}
+					</div>
+				{/if}
 
 				{#if canRecordProduction}
 					<div class="mb-5">

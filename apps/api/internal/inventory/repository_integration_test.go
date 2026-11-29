@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -167,6 +168,169 @@ func TestPostgresProductionApprovalUpdatesStockAtomically(t *testing.T) {
 	}
 	if movementCount != 2 || auditCount != 2 {
 		t.Fatalf("production movement/audit counts = %d/%d, want 2/2", movementCount, auditCount)
+	}
+
+	adjustmentDate := time.Now().Format("2006-01-02")
+	firstAdjustment, err := service.CreateStockAdjustment(ctx, companyID, actorID,
+		"adjustment-"+uuid.NewString(), "inventory-test",
+		StockAdjustmentInput{
+			ProductID: product.ID, LocationID: location.ID, AdjustmentDate: adjustmentDate,
+			QuantityDelta: -3, Reason: "Physical count variance",
+		})
+	if err != nil || firstAdjustment.Status != "draft" || !firstAdjustment.Created {
+		t.Fatalf("create adjustment draft = %#v, error %v", firstAdjustment, err)
+	}
+	adjustmentIDs := []string{firstAdjustment.ID}
+	adjustmentRetryKey := "adjustment-retry-" + uuid.NewString()
+	retryInput := StockAdjustmentInput{
+		ProductID: product.ID, LocationID: location.ID, AdjustmentDate: adjustmentDate,
+		QuantityDelta: 1, Reason: "Delivery count variance",
+	}
+	retryDraft, err := service.CreateStockAdjustment(
+		ctx, companyID, actorID, adjustmentRetryKey, "inventory-test", retryInput,
+	)
+	if err != nil {
+		t.Fatalf("create second adjustment draft: %v", err)
+	}
+	adjustmentIDs = append(adjustmentIDs, retryDraft.ID)
+	replayedAdjustment, err := service.CreateStockAdjustment(
+		ctx, companyID, actorID, adjustmentRetryKey, "inventory-test", retryInput,
+	)
+	if err != nil || replayedAdjustment.ID != retryDraft.ID || replayedAdjustment.Created {
+		t.Fatalf("idempotent stock adjustment creation = %#v, error %v", replayedAdjustment, err)
+	}
+	mismatchedRetry := retryInput
+	mismatchedRetry.QuantityDelta++
+	if _, err := service.CreateStockAdjustment(
+		ctx, companyID, actorID, adjustmentRetryKey, "inventory-test", mismatchedRetry,
+	); !errors.Is(err, ErrIdempotency) {
+		t.Fatalf("mismatched stock adjustment idempotency key error = %v", err)
+	}
+	firstAdjustmentPage, err := service.ListStockAdjustments(ctx, companyID, StockAdjustmentQuery{
+		Page: httpapi.PageQuery{Limit: 1}, LocationID: location.ID, Search: "variance", Status: "draft",
+	})
+	if err != nil || firstAdjustmentPage.TotalCount != 2 || len(firstAdjustmentPage.Items) != 1 ||
+		firstAdjustmentPage.Page.NextCursor == nil {
+		t.Fatalf("first adjustment page = %#v, error %v", firstAdjustmentPage, err)
+	}
+	secondAdjustmentPage, err := service.ListStockAdjustments(ctx, companyID, StockAdjustmentQuery{
+		Page:       httpapi.PageQuery{Limit: 1, Cursor: *firstAdjustmentPage.Page.NextCursor},
+		LocationID: location.ID, Search: "variance", Status: "draft",
+	})
+	if err != nil || len(secondAdjustmentPage.Items) != 1 ||
+		secondAdjustmentPage.Items[0].ID == firstAdjustmentPage.Items[0].ID ||
+		secondAdjustmentPage.Page.NextCursor != nil {
+		t.Fatalf("second adjustment page = %#v, error %v", secondAdjustmentPage, err)
+	}
+	adjustmentApprovalKey := "adjustment-approval-" + uuid.NewString()
+	approvedAdjustment, err := service.ApproveStockAdjustment(
+		ctx, companyID, actorID, firstAdjustment.ID, adjustmentApprovalKey, "inventory-test",
+	)
+	if err != nil || approvedAdjustment.Status != "approved" || approvedAdjustment.ApprovedBy == nil {
+		t.Fatalf("approve stock adjustment = %#v, error %v", approvedAdjustment, err)
+	}
+	replayedApproval, err := service.ApproveStockAdjustment(
+		ctx, companyID, actorID, firstAdjustment.ID, adjustmentApprovalKey, "inventory-test",
+	)
+	if err != nil || replayedApproval.ID != firstAdjustment.ID || replayedApproval.Status != "approved" {
+		t.Fatalf("idempotent stock adjustment approval = %#v, error %v", replayedApproval, err)
+	}
+	storedAdjustment, err := service.GetStockAdjustment(ctx, companyID, firstAdjustment.ID)
+	if err != nil || storedAdjustment.Status != "approved" || storedAdjustment.ID != firstAdjustment.ID {
+		t.Fatalf("get approved stock adjustment = %#v, error %v", storedAdjustment, err)
+	}
+	foreignAdjustment, err := service.GetStockAdjustment(ctx, uuid.NewString(), firstAdjustment.ID)
+	if !errors.Is(err, ErrNotFound) || foreignAdjustment.ID != "" {
+		t.Fatalf("cross-company stock adjustment read = %#v, error %v", foreignAdjustment, err)
+	}
+	adjustmentBalances, err := service.ListBalances(ctx, companyID, BalanceQuery{
+		Page: httpapi.PageQuery{Limit: 50}, LocationID: location.ID, Status: "all",
+	})
+	if err != nil || len(adjustmentBalances.Items) != 1 || adjustmentBalances.Items[0].QuantityOnHand != 7 {
+		t.Fatalf("stock after adjustment approval = %#v, error %v", adjustmentBalances, err)
+	}
+
+	concurrentDrafts := make([]StockAdjustment, 2)
+	for index := range concurrentDrafts {
+		concurrentDrafts[index], err = service.CreateStockAdjustment(
+			ctx, companyID, actorID, "concurrent-adjustment-"+uuid.NewString(), "inventory-test",
+			StockAdjustmentInput{
+				ProductID: product.ID, LocationID: location.ID, AdjustmentDate: adjustmentDate,
+				QuantityDelta: -5, Reason: "Concurrent count variance",
+			},
+		)
+		if err != nil {
+			t.Fatalf("create concurrent adjustment draft %d: %v", index, err)
+		}
+		adjustmentIDs = append(adjustmentIDs, concurrentDrafts[index].ID)
+	}
+	var approvals sync.WaitGroup
+	approvalErrors := make(chan error, len(concurrentDrafts))
+	for _, adjustment := range concurrentDrafts {
+		approvals.Add(1)
+		go func(adjustment StockAdjustment) {
+			defer approvals.Done()
+			_, approvalErr := service.ApproveStockAdjustment(
+				ctx, companyID, actorID, adjustment.ID,
+				"concurrent-approval-"+uuid.NewString(), "inventory-test",
+			)
+			approvalErrors <- approvalErr
+		}(adjustment)
+	}
+	approvals.Wait()
+	close(approvalErrors)
+	var approvedCount, rejectedCount int
+	for approvalErr := range approvalErrors {
+		switch {
+		case approvalErr == nil:
+			approvedCount++
+		case errors.Is(approvalErr, ErrInsufficientStock):
+			rejectedCount++
+		default:
+			t.Fatalf("unexpected concurrent adjustment approval error: %v", approvalErr)
+		}
+	}
+	if approvedCount != 1 || rejectedCount != 1 {
+		t.Fatalf("concurrent approvals success/conflict = %d/%d, want 1/1", approvedCount, rejectedCount)
+	}
+
+	oversizedDraft, err := service.CreateStockAdjustment(
+		ctx, companyID, actorID, "adjustment-negative-"+uuid.NewString(), "inventory-test",
+		StockAdjustmentInput{
+			ProductID: product.ID, LocationID: location.ID, AdjustmentDate: adjustmentDate,
+			QuantityDelta: -100, Reason: "Unmatched stock count",
+		},
+	)
+	if err != nil {
+		t.Fatalf("create oversized negative adjustment draft: %v", err)
+	}
+	adjustmentIDs = append(adjustmentIDs, oversizedDraft.ID)
+	if _, err := service.ApproveStockAdjustment(
+		ctx, companyID, actorID, oversizedDraft.ID, "adjustment-reject-"+uuid.NewString(), "inventory-test",
+	); !errors.Is(err, ErrInsufficientStock) {
+		t.Fatalf("approval that would make stock negative error = %v", err)
+	}
+	var adjustmentMovementCount, adjustmentAuditCount int
+	if err := pool.QueryRow(ctx, `
+		SELECT count(*) FROM inventory_movements
+		WHERE company_id = $1 AND source_type = 'adjustment' AND source_id::text = ANY($2::text[])
+	`, companyID, adjustmentIDs).Scan(&adjustmentMovementCount); err != nil {
+		t.Fatalf("count adjustment stock movements: %v", err)
+	}
+	if err := pool.QueryRow(ctx, `
+		SELECT count(*) FROM audit_log
+		WHERE company_id = $1 AND entity_type = 'stock_adjustment' AND entity_id::text = ANY($2::text[])
+	`, companyID, adjustmentIDs).Scan(&adjustmentAuditCount); err != nil {
+		t.Fatalf("count adjustment audit records: %v", err)
+	}
+	finalBalances, err := service.ListBalances(ctx, companyID, BalanceQuery{
+		Page: httpapi.PageQuery{Limit: 50}, LocationID: location.ID, Status: "all",
+	})
+	if err != nil || len(finalBalances.Items) != 1 || finalBalances.Items[0].QuantityOnHand != 2 {
+		t.Fatalf("stock after serialized adjustments = %#v, error %v", finalBalances, err)
+	}
+	if adjustmentMovementCount != 2 || adjustmentAuditCount != 7 {
+		t.Fatalf("adjustment movement/audit counts = %d/%d, want 2/7", adjustmentMovementCount, adjustmentAuditCount)
 	}
 }
 
