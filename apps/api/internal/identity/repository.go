@@ -686,20 +686,29 @@ func (repo *Repository) AllowLoginAttempt(
 	return true, nil
 }
 
-func (repo *Repository) RequiresMFA(ctx context.Context, userID string) (bool, error) {
+func (repo *Repository) MFARequired(ctx context.Context) (bool, error) {
 	var required bool
 	err := repo.pool.QueryRow(ctx, `
-		SELECT platform_role = 'super_admin'
-		FROM users
-		WHERE id = $1
-	`, userID).Scan(&required)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return false, ErrNotFound
-	}
+		SELECT mfa_required
+		FROM system_security_settings
+		WHERE id = true
+	`).Scan(&required)
 	if err != nil {
-		return false, fmt.Errorf("check MFA requirement: %w", err)
+		return false, fmt.Errorf("read system MFA policy: %w", err)
 	}
 	return required, nil
+}
+
+func (repo *Repository) SetMFARequired(ctx context.Context, required bool) error {
+	_, err := repo.pool.Exec(ctx, `
+		UPDATE system_security_settings
+		SET mfa_required = $1, updated_at = now()
+		WHERE id = true
+	`, required)
+	if err != nil {
+		return fmt.Errorf("update system MFA policy: %w", err)
+	}
+	return nil
 }
 
 func (repo *Repository) CreateChallenge(

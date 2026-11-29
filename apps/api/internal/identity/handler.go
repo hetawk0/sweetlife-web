@@ -84,6 +84,8 @@ func (handler *HTTPHandler) Routes() http.Handler {
 	mux.HandleFunc("POST /email-verifications", handler.requestEmailVerification)
 	mux.HandleFunc("POST /email-verifications/code", handler.verifyEmailCode)
 	mux.HandleFunc("POST /email-verifications/verify", handler.completeEmailVerification)
+	mux.HandleFunc("GET /system/security-settings", handler.getSystemSecuritySettings)
+	mux.HandleFunc("PATCH /system/security-settings", handler.updateSystemSecuritySettings)
 	mux.HandleFunc("POST /password-resets", handler.requestPasswordReset)
 	mux.HandleFunc("POST /password-resets/complete", handler.completePasswordReset)
 	mux.HandleFunc("POST /sessions", handler.createSession)
@@ -785,6 +787,54 @@ func (handler *HTTPHandler) currentSession(w http.ResponseWriter, r *http.Reques
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	httpapi.WriteJSON(w, http.StatusOK, map[string]any{"session": session})
+}
+
+func (handler *HTTPHandler) getSystemSecuritySettings(w http.ResponseWriter, r *http.Request) {
+	session, ok := handler.authenticatedSession(w, r)
+	if !ok {
+		return
+	}
+	if session.PlatformRole != "super_admin" {
+		httpapi.WriteProblem(w, r, http.StatusForbidden, "Forbidden", "This setting is available to Super Admins only.")
+		return
+	}
+	required, err := handler.authService.store.MFARequired(r.Context())
+	if err != nil {
+		handler.writeError(w, r, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	httpapi.WriteJSON(w, http.StatusOK, map[string]bool{"mfaRequired": required})
+}
+
+func (handler *HTTPHandler) updateSystemSecuritySettings(w http.ResponseWriter, r *http.Request) {
+	if !handler.requireSameOrigin(w, r) {
+		return
+	}
+	session, ok := handler.authenticatedSession(w, r)
+	if !ok || !handler.validateCSRF(w, r, session.CSRFTokenHash) {
+		return
+	}
+	if session.PlatformRole != "super_admin" {
+		httpapi.WriteProblem(w, r, http.StatusForbidden, "Forbidden", "This setting is available to Super Admins only.")
+		return
+	}
+	var body struct {
+		MFARequired *bool `json:"mfaRequired"`
+	}
+	if !decodeBody(w, r, &body) {
+		return
+	}
+	if body.MFARequired == nil {
+		httpapi.WriteProblem(w, r, http.StatusBadRequest, "Bad Request", "mfaRequired must be provided.")
+		return
+	}
+	if err := handler.authService.store.SetMFARequired(r.Context(), *body.MFARequired); err != nil {
+		handler.writeError(w, r, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	httpapi.WriteJSON(w, http.StatusOK, map[string]bool{"mfaRequired": *body.MFARequired})
 }
 
 func (handler *HTTPHandler) listSessions(w http.ResponseWriter, r *http.Request) {

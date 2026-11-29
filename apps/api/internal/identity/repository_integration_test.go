@@ -130,9 +130,21 @@ func TestPostgresSessionRotationAndRateLimiting(t *testing.T) {
 	if err != nil || user.ID != userID {
 		t.Fatalf("find test user: user=%#v err=%v", user, err)
 	}
-	required, err := repository.RequiresMFA(ctx, userID)
+	required, err := repository.MFARequired(ctx)
+	if err != nil || required {
+		t.Fatalf("default MFA requirement = %t, err=%v", required, err)
+	}
+	if err := repository.SetMFARequired(ctx, true); err != nil {
+		t.Fatalf("enable system MFA policy: %v", err)
+	}
+	defer func() {
+		if err := repository.SetMFARequired(ctx, false); err != nil {
+			t.Errorf("restore default system MFA policy: %v", err)
+		}
+	}()
+	required, err = repository.MFARequired(ctx)
 	if err != nil || !required {
-		t.Fatalf("owner MFA requirement = %t, err=%v", required, err)
+		t.Fatalf("enabled MFA requirement = %t, err=%v", required, err)
 	}
 
 	manager, err := NewSessionManager(repository)

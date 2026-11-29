@@ -28,7 +28,8 @@ type AuthenticatorStore interface {
 	FindUserByLogin(context.Context, string) (User, error)
 	FindUserByID(context.Context, string) (User, error)
 	AllowLoginAttempt(context.Context, [][]byte, time.Duration, int, time.Duration) (bool, error)
-	RequiresMFA(context.Context, string) (bool, error)
+	MFARequired(context.Context) (bool, error)
+	SetMFARequired(context.Context, bool) error
 	CreateChallenge(context.Context, string, ChallengePurpose, []byte, time.Time) error
 	FindChallenge(context.Context, []byte) (Challenge, error)
 	GetMFAEmailOptions(context.Context, []byte) (MFAEmailOptions, error)
@@ -131,11 +132,11 @@ func (service *AuthService) Login(
 		return LoginResult{}, ErrInvalidCredentials
 	}
 
-	mfaRequired, err := service.store.RequiresMFA(ctx, user.ID)
+	mfaRequired, err := service.store.MFARequired(ctx)
 	if err != nil {
 		return LoginResult{}, err
 	}
-	if mfaRequired || user.MFAEnabled {
+	if mfaRequired {
 		if len(service.mfaKey) != 32 {
 			return LoginResult{}, ErrMFAUnavailable
 		}
@@ -238,11 +239,11 @@ func (service *AuthService) LoginWithGoogle(
 		}
 	}
 
-	mfaRequired, err := service.store.RequiresMFA(ctx, user.ID)
+	mfaRequired, err := service.store.MFARequired(ctx)
 	if err != nil {
 		return LoginResult{}, err
 	}
-	if mfaRequired || user.MFAEnabled {
+	if mfaRequired {
 		if len(service.mfaKey) != 32 {
 			return LoginResult{}, ErrMFAUnavailable
 		}

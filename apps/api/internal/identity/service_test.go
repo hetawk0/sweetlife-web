@@ -101,8 +101,13 @@ func (store *fakeAuthenticatorStore) AcceptInvitation(
 	return AcceptedInvitation{}, store.err
 }
 
-func (store *fakeAuthenticatorStore) RequiresMFA(context.Context, string) (bool, error) {
+func (store *fakeAuthenticatorStore) MFARequired(context.Context) (bool, error) {
 	return store.requiresMFA, store.err
+}
+
+func (store *fakeAuthenticatorStore) SetMFARequired(_ context.Context, required bool) error {
+	store.requiresMFA = required
+	return store.err
 }
 
 func (store *fakeAuthenticatorStore) CreateChallenge(
@@ -310,7 +315,7 @@ func TestLoginRequiresMFAWhenPolicyRequiresIt(t *testing.T) {
 	}
 }
 
-func TestLoginStillRequiresMFAForAnEnrolledAccount(t *testing.T) {
+func TestLoginSkipsEnrolledMFAWhenSystemPolicyIsOff(t *testing.T) {
 	t.Parallel()
 
 	passwordHash, err := auth.HashPassword("correct horse battery staple")
@@ -318,7 +323,7 @@ func TestLoginStillRequiresMFAForAnEnrolledAccount(t *testing.T) {
 		t.Fatalf("hash test password: %v", err)
 	}
 	store := &fakeAuthenticatorStore{
-		user:        User{ID: "user-1", PasswordHash: passwordHash, IsActive: true, MFAEnabled: true},
+		user:        User{ID: "user-1", PasswordHash: passwordHash, PlatformRole: "super_admin", IsActive: true, MFAEnabled: true},
 		rateAllowed: true,
 	}
 	sessionStore := &fakeSessionStore{}
@@ -332,8 +337,38 @@ func TestLoginStillRequiresMFAForAnEnrolledAccount(t *testing.T) {
 	if err != nil {
 		t.Fatalf("login: %v", err)
 	}
+	if result.Session == nil || result.Challenge != "" || result.NextStep != "" {
+		t.Fatalf("MFA was required while system policy is off: %#v", result)
+	}
+	if store.createdPurpose != "" {
+		t.Fatalf("created unexpected MFA challenge with policy off: %q", store.createdPurpose)
+	}
+}
+
+func TestLoginRequiresMFAForEnrolledAccountWhenSystemPolicyIsOn(t *testing.T) {
+	t.Parallel()
+
+	passwordHash, err := auth.HashPassword("correct horse battery staple")
+	if err != nil {
+		t.Fatalf("hash test password: %v", err)
+	}
+	store := &fakeAuthenticatorStore{
+		user:        User{ID: "user-1", PasswordHash: passwordHash, IsActive: true, MFAEnabled: true},
+		requiresMFA: true,
+		rateAllowed: true,
+	}
+	sessions, _ := NewSessionManager(&fakeSessionStore{})
+	service, err := NewAuthService(store, sessions, make([]byte, 32), make([]byte, 32))
+	if err != nil {
+		t.Fatalf("create auth service: %v", err)
+	}
+
+	result, err := service.Login(context.Background(), "owner@example.test", "correct horse battery staple", "", "", "127.0.0.1:1234")
+	if err != nil {
+		t.Fatalf("login: %v", err)
+	}
 	if result.Challenge == "" || result.NextStep != "verify_mfa" || result.Session != nil {
-		t.Fatalf("enrolled account did not require MFA verification: %#v", result)
+		t.Fatalf("system MFA policy did not require verification: %#v", result)
 	}
 	if store.createdPurpose != ChallengeMFAlogin {
 		t.Fatalf("challenge purpose = %q, want MFA login", store.createdPurpose)

@@ -75,7 +75,7 @@ paths:
                 properties:
                   session: { $ref: "#/components/schemas/Session" }
         "202":
-          description: An MFA challenge is required for Super Admin enrollment or an account with MFA enabled.
+          description: An MFA challenge is required only when the system's MFA policy is enabled.
           content:
             application/json:
               schema:
@@ -421,6 +421,54 @@ paths:
                     type: array
                     items: { type: string }
         "401": { $ref: "#/components/responses/Problem" }
+  /api/v1/auth/system/security-settings:
+    get:
+      operationId: getSystemSecuritySettings
+      summary: Read Super Admin security policy
+      tags: [Identity]
+      security: [{ accessCookie: [] }]
+      responses:
+        "200":
+          description: Current system-wide MFA requirement.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [mfaRequired]
+                properties:
+                  mfaRequired: { type: boolean }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+    patch:
+      operationId: updateSystemSecuritySettings
+      summary: Update Super Admin security policy
+      tags: [Identity]
+      security: [{ accessCookie: [] }]
+      parameters:
+        - $ref: "#/components/parameters/Origin"
+        - $ref: "#/components/parameters/CSRF"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [mfaRequired]
+              properties:
+                mfaRequired: { type: boolean }
+      responses:
+        "200":
+          description: Updated system-wide MFA requirement.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [mfaRequired]
+                properties:
+                  mfaRequired: { type: boolean }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
   /api/v1/auth/mfa/options:
     get:
       operationId: getMfaChallengeOptions
