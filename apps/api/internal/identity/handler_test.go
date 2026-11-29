@@ -76,6 +76,38 @@ func TestLoginRouteSetsSecureHttpOnlySessionCookies(t *testing.T) {
 	}
 }
 
+func TestPasswordValidationErrorsReturnHelpfulBadRequest(t *testing.T) {
+	tests := []struct {
+		name   string
+		err    error
+		detail string
+	}{
+		{
+			name:   "too short",
+			err:    auth.ErrPasswordTooShort,
+			detail: "Choose a password with at least 8 characters.",
+		},
+		{
+			name:   "too long",
+			err:    auth.ErrPasswordTooLong,
+			detail: "Choose a password with 128 characters or fewer.",
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			response := httptest.NewRecorder()
+			request := httptest.NewRequest(http.MethodPost, "/api/v1/auth/password", nil)
+			(&HTTPHandler{}).writeError(response, request, test.err)
+			if response.Code != http.StatusBadRequest {
+				t.Fatalf("password validation status = %d, want %d", response.Code, http.StatusBadRequest)
+			}
+			if !strings.Contains(response.Body.String(), test.detail) {
+				t.Fatalf("password validation response %q does not explain the requirement", response.Body.String())
+			}
+		})
+	}
+}
+
 func TestAuthMutationRejectsUnexpectedOrigin(t *testing.T) {
 	t.Parallel()
 

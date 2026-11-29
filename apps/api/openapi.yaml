@@ -959,7 +959,7 @@ paths:
               required: [currentPassword, newPassword]
               properties:
                 currentPassword: { type: string, minLength: 1, maxLength: 128 }
-                newPassword: { type: string, minLength: 15, maxLength: 128 }
+                newPassword: { type: string, minLength: 8, maxLength: 128 }
       responses:
         "204": { description: Password changed; other sessions were revoked. }
         "400": { $ref: "#/components/responses/Problem" }
@@ -1551,7 +1551,7 @@ paths:
               required: [token, password]
               properties:
                 token: { type: string }
-                password: { type: string, minLength: 15, maxLength: 128 }
+                password: { type: string, minLength: 8, maxLength: 128 }
       responses:
         "204": { description: Password changed; existing sessions revoked. }
         "400": { $ref: "#/components/responses/Problem" }
@@ -2255,7 +2255,7 @@ paths:
                 fullName: { type: string, minLength: 1, maxLength: 160 }
                 email: { type: string, format: email, maxLength: 320 }
                 role: { type: string, enum: [owner, manager, accountant, warehouse, agent, viewer] }
-                password: { type: string, minLength: 15, maxLength: 128, writeOnly: true }
+                password: { type: string, minLength: 8, maxLength: 128, writeOnly: true }
                 passwordChangeRequired: { type: boolean, default: true }
       responses:
         "201":
@@ -2356,7 +2356,7 @@ paths:
               required: [password, passwordChangeRequired]
               additionalProperties: false
               properties:
-                password: { type: string, minLength: 15, maxLength: 128, writeOnly: true }
+                password: { type: string, minLength: 8, maxLength: 128, writeOnly: true }
                 passwordChangeRequired: { type: boolean }
       responses:
         "204": { description: Password updated and active sessions revoked. }
@@ -2514,7 +2514,7 @@ paths:
               properties:
                 token: { type: string }
                 fullName: { type: string, maxLength: 160 }
-                password: { type: string, minLength: 15, maxLength: 128 }
+                password: { type: string, minLength: 8, maxLength: 128 }
       responses:
         "200":
           description: Invitation accepted.

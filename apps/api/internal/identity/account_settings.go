@@ -30,6 +30,9 @@ func (service *AccountService) ChangePassword(
 	if currentSessionID == "" {
 		return ErrInvalidAccount
 	}
+	if err := auth.ValidatePassword(newPassword); err != nil {
+		return err
+	}
 	user, err := service.reauthenticate(ctx, userID, currentPassword, clientAddress)
 	if err != nil {
 		return err
@@ -43,7 +46,7 @@ func (service *AccountService) ChangePassword(
 	}
 	passwordHash, err := auth.HashPassword(newPassword)
 	if err != nil {
-		return fmt.Errorf("%w: %v", ErrInvalidAccount, err)
+		return fmt.Errorf("hash new account password: %w", err)
 	}
 
 	recipient, sealedPayload, idempotencyKey, err := service.passwordChangeNotice(user)

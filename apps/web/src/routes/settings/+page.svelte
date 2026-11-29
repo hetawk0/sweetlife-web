@@ -2,6 +2,12 @@
 	import { onMount } from 'svelte';
 	import WorkspaceSidebar from '../../lib/components/WorkspaceSidebar.svelte';
 	import { authFetch, currentSessionResponse, problemDetail } from '../../lib/auth-api';
+	import {
+		MAX_PASSWORD_LENGTH,
+		MIN_PASSWORD_LENGTH,
+		PASSWORD_LENGTH_HINT,
+		getPasswordLengthError
+	} from '../../lib/password-policy';
 
 	interface Membership {
 		companyId: string;
@@ -160,9 +166,9 @@
 	async function changePassword() {
 		passwordError = '';
 		passwordNotice = '';
-		const length = [...newPassword].length;
-		if (length < 15 || length > 128) {
-			passwordError = 'Your new password must be between 15 and 128 characters.';
+		const validationError = getPasswordLengthError(newPassword);
+		if (validationError) {
+			passwordError = validationError;
 			return;
 		}
 		if (newPassword !== confirmPassword) {
@@ -638,11 +644,15 @@
 							bind:value={newPassword}
 							type="password"
 							autocomplete="new-password"
-							minlength="15"
-							maxlength="128"
+							minlength={MIN_PASSWORD_LENGTH}
+							maxlength={MAX_PASSWORD_LENGTH}
+							aria-describedby="new-password-help"
 							required
 							class="min-h-11 rounded-lg border border-border-input bg-bg px-3 font-normal text-text outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
 						/>
+						<span id="new-password-help" class="text-xs font-normal text-text-muted">
+							{PASSWORD_LENGTH_HINT}
+						</span>
 					</label>
 					<label class="grid gap-1.5 text-sm font-semibold" for="confirm-password">
 						Confirm new password
@@ -651,8 +661,8 @@
 							bind:value={confirmPassword}
 							type="password"
 							autocomplete="new-password"
-							minlength="15"
-							maxlength="128"
+							minlength={MIN_PASSWORD_LENGTH}
+							maxlength={MAX_PASSWORD_LENGTH}
 							required
 							class="min-h-11 rounded-lg border border-border-input bg-bg px-3 font-normal text-text outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
 						/>

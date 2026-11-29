@@ -1,4 +1,11 @@
 <script lang="ts">
+	import {
+		MAX_PASSWORD_LENGTH,
+		MIN_PASSWORD_LENGTH,
+		PASSWORD_LENGTH_HINT,
+		getPasswordLengthError
+	} from '../../password-policy';
+
 	interface RoleOption {
 		value: string;
 		label: string;
@@ -32,9 +39,9 @@
 	async function submit(event: SubmitEvent) {
 		event.preventDefault();
 		validationError = '';
-		const passwordLength = [...password].length;
-		if (passwordLength < 15 || passwordLength > 128) {
-			validationError = 'Use a password between 15 and 128 characters.';
+		const passwordError = getPasswordLengthError(password);
+		if (passwordError) {
+			validationError = passwordError;
 			return;
 		}
 		if (password !== confirmation) {
@@ -120,21 +127,25 @@
 			<input
 				bind:value={password}
 				type="password"
-				minlength="15"
-				maxlength="128"
+				minlength={MIN_PASSWORD_LENGTH}
+				maxlength={MAX_PASSWORD_LENGTH}
 				autocomplete="new-password"
+				aria-describedby="initial-password-help"
 				required
 				class="min-h-11 rounded-lg border border-border-input bg-surface px-3 font-normal"
 				disabled={creating}
 			/>
+			<span id="initial-password-help" class="text-xs font-normal text-text-muted">
+				{PASSWORD_LENGTH_HINT}
+			</span>
 		</label>
 		<label class="grid gap-1.5 text-sm font-semibold md:col-span-2">
 			Confirm initial password
 			<input
 				bind:value={confirmation}
 				type="password"
-				minlength="15"
-				maxlength="128"
+				minlength={MIN_PASSWORD_LENGTH}
+				maxlength={MAX_PASSWORD_LENGTH}
 				autocomplete="new-password"
 				required
 				class="min-h-11 rounded-lg border border-border-input bg-surface px-3 font-normal md:max-w-md"

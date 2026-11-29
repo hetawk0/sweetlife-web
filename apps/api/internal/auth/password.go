@@ -15,7 +15,7 @@ import (
 )
 
 const (
-	MinPasswordLength = 15
+	MinPasswordLength = 8
 	MaxPasswordLength = 128
 
 	argonMemory      = 64 * 1024
