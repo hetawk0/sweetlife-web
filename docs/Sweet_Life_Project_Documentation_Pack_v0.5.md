@@ -766,6 +766,7 @@ Routes are versioned under `/api/v1` and return JSON except for documented file 
 | `GET /companies/{companyID}/members`, `PATCH /companies/{companyID}/members/{userID}` | Owner-only, company-scoped member listing, role changes and activation/deactivation; cursor-paginated and audited | Implemented |
 | `GET/POST /companies/{companyID}/invitations`, `DELETE /companies/{companyID}/invitations/{invitationID}` | List pending invitations, send invitations and revoke them; cursor-paginated and audited | Implemented |
 | `GET /companies/{companyID}/accounts` | Read the company-scoped chart of accounts with filters and cursor pagination (30, 50, 100 or 200 rows per page) | Implemented |
+| `POST /companies/{companyID}/accounts`, `PUT /companies/{companyID}/accounts/{accountID}` | Accountant-managed chart entries and subaccounts; idempotent and audited; accounts are deactivated rather than deleted | Implemented |
 | `GET /companies/{companyID}/accounts/export?format=csv\|xlsx` | Export all filtered accounts (maximum 10,000 rows); a required business reason is recorded in the company audit log | Implemented |
 | `GET /companies/{companyID}/journal-entries`, `POST /companies/{companyID}/journal-entries` | Read posted entries and create immutable, balanced general journals; writes are idempotent and audited | Implemented |
 | `POST /auth/invitations/accept` | Accept an invitation | Implemented |
@@ -789,7 +790,7 @@ Set `APP_BASE_URL` to the origin currently serving the application: `http://loca
 | `CRUD /products`, `/price-lists` | Products and prices |
 | `CRUD /customers`, `/suppliers`, `/agents` | Parties |
 | `CRUD /payment-accounts` | Cash, bank, wallet accounts |
-| `CRUD /accounts` | Editable chart of accounts (starter chart read endpoint implemented; account creation and editing planned) |
+| `POST/PUT /accounts` | Create, edit, and deactivate chart accounts; posted history and active subaccounts are protected |
 | `CRUD /locations` | Warehouses and locations |
 | `GET/POST /exchange-rates` | USD and LRD rates with effective dates |
 

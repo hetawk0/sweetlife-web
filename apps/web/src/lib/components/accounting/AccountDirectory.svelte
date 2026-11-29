@@ -21,6 +21,8 @@
 		filtering: boolean;
 		loadingNext: boolean;
 		exporting: AccountExportFormat | '';
+		onCreate: () => void;
+		onEdit: (account: Account) => void;
 		onSearchChange: (value: string) => void;
 		onTypeChange: (value: AccountType | '') => void;
 		onStatusChange: (value: AccountStatus) => void;
@@ -45,6 +47,8 @@
 		filtering,
 		loadingNext,
 		exporting,
+		onCreate,
+		onEdit,
 		onSearchChange,
 		onTypeChange,
 		onStatusChange,
@@ -80,6 +84,14 @@
 			<p class="mb-0 text-sm text-text-muted">Search the company chart by code, name, type, or status.</p>
 		</div>
 		<div class="flex flex-wrap items-center justify-end gap-2">
+			<button
+				type="button"
+				disabled={filtersChanged || filtering}
+				onclick={onCreate}
+				class="min-h-9 rounded-lg bg-primary px-3 text-xs font-semibold text-on-primary disabled:opacity-50"
+			>
+				Create account
+			</button>
 			<span class="rounded-full bg-surface-tint px-3 py-1 text-xs font-semibold">
 				{loadedCount}{hasMore ? '+' : ''} matching
 			</span>
@@ -180,7 +192,7 @@
 	</form>
 
 	<div class="overflow-x-auto">
-		<table class="w-full min-w-[36rem] border-collapse text-left text-sm">
+		<table class="w-full min-w-[42rem] border-collapse text-left text-sm">
 			<thead>
 				<tr class="border-b border-border text-xs text-text-muted">
 					<th class="px-3 py-2 font-semibold">Code</th>
@@ -188,6 +200,7 @@
 					<th class="px-3 py-2 font-semibold">Type</th>
 					<th class="px-3 py-2 font-semibold">Normal balance</th>
 					<th class="px-3 py-2 font-semibold">Status</th>
+					<th class="px-3 py-2 text-right font-semibold">Actions</th>
 				</tr>
 			</thead>
 			<tbody>
@@ -200,9 +213,19 @@
 						<td class="px-3 py-2.5 text-text-muted">
 							{account.isActive ? 'Active' : 'Inactive'}{account.isSystem ? ' · System' : ''}
 						</td>
+						<td class="px-3 py-2.5 text-right">
+							<button
+								type="button"
+								disabled={filtersChanged || filtering}
+								onclick={() => onEdit(account)}
+								class="rounded-md px-2 py-1 text-xs font-semibold text-primary hover:bg-surface-tint disabled:opacity-50"
+							>
+								Edit
+							</button>
+						</td>
 					</tr>
 				{:else}
-					<tr><td colspan="5" class="px-3 py-8 text-center text-sm text-text-muted">No accounts match these filters.</td></tr>
+					<tr><td colspan="6" class="px-3 py-8 text-center text-sm text-text-muted">No accounts match these filters.</td></tr>
 				{/each}
 			</tbody>
 		</table>

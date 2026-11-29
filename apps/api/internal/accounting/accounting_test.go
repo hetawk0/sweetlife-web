@@ -20,20 +20,28 @@ import (
 )
 
 type testStore struct {
-	baseCurrency   string
-	accounts       []Account
-	entries        []JournalEntry
-	createdEntry   JournalEntry
-	createdCompany string
-	createdActor   string
-	createdKey     string
-	createdHash    string
-	createdDate    time.Time
-	createdMemo    string
-	createdLines   []JournalLine
-	exportAudit    AccountExportAudit
-	exportCompany  string
-	exportActor    string
+	baseCurrency       string
+	accounts           []Account
+	entries            []JournalEntry
+	createdEntry       JournalEntry
+	createdCompany     string
+	createdActor       string
+	createdKey         string
+	createdHash        string
+	createdDate        time.Time
+	createdMemo        string
+	createdLines       []JournalLine
+	createdAccount     Account
+	updatedAccount     Account
+	createAccountError error
+	updateAccountError error
+	accountWrite       AccountWrite
+	accountID          string
+	accountKey         string
+	accountHash        string
+	exportAudit        AccountExportAudit
+	exportCompany      string
+	exportActor        string
 }
 
 func (store *testStore) GetBaseCurrency(context.Context, string) (string, error) {
@@ -79,6 +87,29 @@ func (store *testStore) ListAccounts(
 		accounts = accounts[:limit]
 	}
 	return accounts, nil
+}
+
+func (store *testStore) CreateAccount(
+	_ context.Context,
+	_, _, key, _, requestHash string,
+	write AccountWrite,
+) (Account, error) {
+	store.accountKey = key
+	store.accountHash = requestHash
+	store.accountWrite = write
+	return store.createdAccount, store.createAccountError
+}
+
+func (store *testStore) UpdateAccount(
+	_ context.Context,
+	_, _, accountID, key, _, requestHash string,
+	write AccountWrite,
+) (Account, error) {
+	store.accountID = accountID
+	store.accountKey = key
+	store.accountHash = requestHash
+	store.accountWrite = write
+	return store.updatedAccount, store.updateAccountError
 }
 
 func (store *testStore) RecordAccountExport(

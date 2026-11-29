@@ -12,6 +12,7 @@ The Go service owns the versioned REST API and embeds the static SvelteKit/Tailw
 - Require an `Idempotency-Key` for business writes. Scope every query to the authorized company.
 - Paginate collections with an opaque cursor and stable ordering, using `limit` (default 50, maximum 100). The chart-of-accounts endpoint supports up to 200 rows per page. Responses use `{ "items": [], "page": { "limit": 50, "nextCursor": null } }`; never use unbounded collection responses or offset pagination for changing business data.
 - Account exports honor the active search and filters, are limited to 10,000 rows, and support CSV and XLSX. Every export requires a business reason and is recorded in the company audit log.
+- Account writes use company-scoped `POST /accounts` and `PUT /accounts/{accountID}` requests with idempotency keys and append-only audit events. Accounts are deactivated, never deleted; apply database migration `0011_account_write_idempotency.sql` before deploying these writes.
 - Restrict filter and sort fields to explicit allowlists. A cursor must include the final sort value and a unique tie-breaker such as the record UUID.
 
 The shared query parser and page response types are in `internal/httpapi/pagination.go`. Resource endpoints must extend the shared query validation with their own filters and use a stable, indexed cursor order.

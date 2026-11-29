@@ -155,6 +155,185 @@ func TestPostgresJournalIsBalancedIdempotentAndAppendOnly(t *testing.T) {
 	}
 }
 
+func TestPostgresAccountWritesAreIdempotentAuditedAndSafe(t *testing.T) {
+	ctx, pool := openAccountingIntegrationDatabase(t)
+	repository, err := NewRepository(pool)
+	if err != nil {
+		t.Fatalf("create accounting repository: %v", err)
+	}
+	service, err := NewService(repository)
+	if err != nil {
+		t.Fatalf("create accounting service: %v", err)
+	}
+	companyID, actorID, currency := ensureAccountingIntegrationCompany(t, ctx, pool)
+	accountCode := "T" + strings.ToUpper(strings.ReplaceAll(uuid.NewString(), "-", "")[:10])
+	createKey := "account-create-" + uuid.NewString()
+	createInput := AccountCreateInput{
+		Code: accountCode, Name: "Integration account", Type: "asset", NormalBalance: "debit",
+	}
+	account, err := service.CreateAccount(ctx, companyID, actorID, createKey, "", createInput)
+	if err != nil {
+		t.Fatalf("create account: %v", err)
+	}
+	if !account.IsActive || account.Code != accountCode || account.IsSystem {
+		t.Fatalf("created account = %#v", account)
+	}
+	retry, err := service.CreateAccount(ctx, companyID, actorID, createKey, "", createInput)
+	if err != nil || retry.ID != account.ID {
+		t.Fatalf("idempotent account retry = %#v, error %v", retry, err)
+	}
+	conflictingRetry := createInput
+	conflictingRetry.Name = "Different account"
+	if _, err := service.CreateAccount(ctx, companyID, actorID, createKey, "", conflictingRetry); !errors.Is(err, ErrIdempotencyConflict) {
+		t.Fatalf("different idempotent account request error = %v", err)
+	}
+	if _, err := service.CreateAccount(
+		ctx, companyID, actorID, "duplicate-code-"+uuid.NewString(), "", createInput,
+	); !errors.Is(err, ErrAccountConflict) {
+		t.Fatalf("duplicate account code error = %v", err)
+	}
+
+	childCode := "C" + strings.ToUpper(strings.ReplaceAll(uuid.NewString(), "-", "")[:10])
+	child, err := service.CreateAccount(ctx, companyID, actorID, "account-child-"+uuid.NewString(), "", AccountCreateInput{
+		Code: childCode, Name: "Integration subaccount", Type: "asset",
+		NormalBalance: "debit", ParentAccountID: account.ID,
+	})
+	if err != nil {
+		t.Fatalf("create subaccount: %v", err)
+	}
+	parentUpdate := AccountUpdateInput{
+		AccountCreateInput: createInput, IsActive: accountActive(false),
+	}
+	cycleUpdate := AccountUpdateInput{
+		AccountCreateInput: AccountCreateInput{
+			Code: account.Code, Name: account.Name, Type: account.Type,
+			NormalBalance: account.NormalBalance, ParentAccountID: child.ID,
+		},
+		IsActive: accountActive(true),
+	}
+	if _, err := service.UpdateAccount(
+		ctx, companyID, actorID, account.ID, "account-cycle-"+uuid.NewString(), "", cycleUpdate,
+	); !errors.Is(err, ErrInvalidRequest) {
+		t.Fatalf("create account hierarchy cycle error = %v", err)
+	}
+	if _, err := service.UpdateAccount(
+		ctx, companyID, actorID, account.ID, "account-parent-deactivate-"+uuid.NewString(), "", parentUpdate,
+	); !errors.Is(err, ErrAccountHasChildren) {
+		t.Fatalf("deactivate parent with active subaccount error = %v", err)
+	}
+	childUpdate := AccountUpdateInput{
+		AccountCreateInput: AccountCreateInput{
+			Code: child.Code, Name: child.Name, Type: child.Type,
+			NormalBalance: child.NormalBalance, ParentAccountID: account.ID,
+		},
+		IsActive: accountActive(false),
+	}
+	child, err = service.UpdateAccount(
+		ctx, companyID, actorID, child.ID, "account-child-deactivate-"+uuid.NewString(), "", childUpdate,
+	)
+	if err != nil || child.IsActive {
+		t.Fatalf("deactivate subaccount = %#v, error %v", child, err)
+	}
+	parentUpdate.IsActive = accountActive(false)
+	account, err = service.UpdateAccount(
+		ctx, companyID, actorID, account.ID, "account-parent-deactivate-"+uuid.NewString(), "", parentUpdate,
+	)
+	if err != nil || account.IsActive {
+		t.Fatalf("deactivate account = %#v, error %v", account, err)
+	}
+	childUpdate.IsActive = accountActive(true)
+	if _, err := service.UpdateAccount(
+		ctx, companyID, actorID, child.ID, "account-child-reactivate-"+uuid.NewString(), "", childUpdate,
+	); !errors.Is(err, ErrInvalidRequest) {
+		t.Fatalf("reactivate subaccount under inactive parent error = %v", err)
+	}
+	parentUpdate.IsActive = accountActive(true)
+	account, err = service.UpdateAccount(
+		ctx, companyID, actorID, account.ID, "account-parent-reactivate-"+uuid.NewString(), "", parentUpdate,
+	)
+	if err != nil || !account.IsActive {
+		t.Fatalf("reactivate account = %#v, error %v", account, err)
+	}
+	childUpdate.IsActive = accountActive(true)
+	child, err = service.UpdateAccount(
+		ctx, companyID, actorID, child.ID, "account-child-reactivate-"+uuid.NewString(), "", childUpdate,
+	)
+	if err != nil || !child.IsActive {
+		t.Fatalf("reactivate subaccount = %#v, error %v", child, err)
+	}
+
+	var capitalAccountID string
+	if err := pool.QueryRow(ctx, `
+		SELECT id::text FROM accounts WHERE company_id = $1 AND code = '3000'
+	`, companyID).Scan(&capitalAccountID); err != nil {
+		t.Fatalf("read default capital account: %v", err)
+	}
+	if _, err := service.CreateJournal(
+		ctx, companyID, actorID, "account-use-"+uuid.NewString(),
+		JournalInput{
+			Date: "2026-01-15", Memo: "Use integration account",
+			Lines: []JournalLineInput{
+				{AccountID: account.ID, Side: "debit", Currency: currency, AmountMinor: 12500},
+				{AccountID: capitalAccountID, Side: "credit", Currency: currency, AmountMinor: 12500},
+			},
+		},
+	); err != nil {
+		t.Fatalf("post journal using account: %v", err)
+	}
+	structureChange := AccountUpdateInput{
+		AccountCreateInput: createInput, IsActive: accountActive(true),
+	}
+	structureChange.Type = "expense"
+	if _, err := service.UpdateAccount(
+		ctx, companyID, actorID, account.ID, "account-structure-"+uuid.NewString(), "", structureChange,
+	); !errors.Is(err, ErrAccountInUse) {
+		t.Fatalf("change account type after posting error = %v", err)
+	}
+	account.Name = "Renamed integration account"
+	nameUpdate := AccountUpdateInput{
+		AccountCreateInput: AccountCreateInput{
+			Code: account.Code, Name: account.Name, Type: account.Type,
+			NormalBalance: account.NormalBalance,
+		},
+		IsActive: accountActive(true),
+	}
+	account, err = service.UpdateAccount(
+		ctx, companyID, actorID, account.ID, "account-rename-"+uuid.NewString(), "", nameUpdate,
+	)
+	if err != nil || account.Name != "Renamed integration account" {
+		t.Fatalf("rename account after posting = %#v, error %v", account, err)
+	}
+	childUpdate.IsActive = accountActive(false)
+	child, err = service.UpdateAccount(
+		ctx, companyID, actorID, child.ID, "account-child-deactivate-before-parent-"+uuid.NewString(), "", childUpdate,
+	)
+	if err != nil || child.IsActive {
+		t.Fatalf("deactivate subaccount before parent = %#v, error %v", child, err)
+	}
+	deactivateUsedAccount := AccountUpdateInput{
+		AccountCreateInput: nameUpdate.AccountCreateInput, IsActive: accountActive(false),
+	}
+	account, err = service.UpdateAccount(
+		ctx, companyID, actorID, account.ID, "account-used-deactivate-"+uuid.NewString(), "", deactivateUsedAccount,
+	)
+	if err != nil || account.IsActive {
+		t.Fatalf("deactivate account with history = %#v, error %v", account, err)
+	}
+
+	var auditedMutations int
+	if err := pool.QueryRow(ctx, `
+		SELECT count(*)
+		FROM audit_log
+		WHERE company_id = $1 AND entity_id = $2
+		  AND action LIKE 'accounting.account.%'
+	`, companyID, account.ID).Scan(&auditedMutations); err != nil {
+		t.Fatalf("count account audit events: %v", err)
+	}
+	if auditedMutations < 4 {
+		t.Fatalf("account audit events = %d, want at least 4", auditedMutations)
+	}
+}
+
 func ensureAccountingIntegrationCompany(
 	t *testing.T,
 	ctx context.Context,

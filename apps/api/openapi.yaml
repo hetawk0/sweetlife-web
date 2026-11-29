@@ -157,6 +157,33 @@ paths:
         "400": { $ref: "#/components/responses/Problem" }
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
+    post:
+      operationId: createCompanyAccount
+      summary: Create a company chart-of-accounts entry
+      description: Creates an active account. The same-company parent must be active and have the same account type. Retried requests with the same idempotency key and body return the original account.
+      tags: [Accounting]
+      security: [{ accessCookie: [] }]
+      parameters:
+        - $ref: "#/components/parameters/CompanyID"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AccountCreateInput" }
+      responses:
+        "201":
+          description: The account was created.
+          headers:
+            Location:
+              schema: { type: string, format: uri-reference }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Account" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
         "503": { $ref: "#/components/responses/Problem" }
   /api/v1/auth/password:
     put:
@@ -790,6 +817,36 @@ paths:
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
         "413": { $ref: "#/components/responses/Problem" }
+  /api/v1/companies/{companyID}/accounts/{accountID}:
+    put:
+      operationId: updateCompanyAccount
+      summary: Replace or deactivate a company account
+      description: Replaces the editable account fields or changes its active status. Accounts with posted journal lines cannot change type, normal balance, or parent; accounts with active descendants cannot be deactivated. Accounts are never deleted.
+      tags: [Accounting]
+      security: [{ accessCookie: [] }]
+      parameters:
+        - $ref: "#/components/parameters/CompanyID"
+        - name: accountID
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AccountUpdateInput" }
+      responses:
+        "200":
+          description: The account was updated.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Account" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
   /api/v1/companies/{companyID}/journal-entries:
     get:
       operationId: listCompanyJournalEntries
@@ -1231,6 +1288,22 @@ components:
         parentAccountId: { type: string, format: uuid }
         isSystem: { type: boolean }
         isActive: { type: boolean }
+    AccountCreateInput:
+      type: object
+      required: [code, name, type, normalBalance]
+      properties:
+        code: { type: string, minLength: 1, maxLength: 20, pattern: "^[A-Za-z0-9.-]+$" }
+        name: { type: string, minLength: 1, maxLength: 120 }
+        type: { type: string, enum: [asset, liability, equity, income, expense] }
+        normalBalance: { type: string, enum: [debit, credit] }
+        parentAccountId: { type: string, format: uuid, description: Optional active parent account of the same type. }
+    AccountUpdateInput:
+      allOf:
+        - $ref: "#/components/schemas/AccountCreateInput"
+        - type: object
+          required: [isActive]
+          properties:
+            isActive: { type: boolean }
     AccountPage:
       type: object
       required: [items, page, baseCurrency]

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import AccountEditor from '../../lib/components/accounting/AccountEditor.svelte';
 	import AccountDirectory from '../../lib/components/accounting/AccountDirectory.svelte';
 	import {
 		accountQueryParams,
@@ -65,6 +66,7 @@
 	let appliedAccountPageSize = $state(50);
 	let accountPage = $state(1);
 	let exportingAccounts = $state<AccountExportFormat | ''>('');
+	let editingAccount = $state<Account | null | undefined>(undefined);
 	let journalEntries = $state<JournalEntry[]>([]);
 	let nextJournalCursor = $state<string | null>(null);
 	let loading = $state(true);
@@ -106,7 +108,7 @@
 			}
 			if (!response.ok) {
 				error = await problemDetail(response);
-				return;
+				return false;
 			}
 			const sessionResult: unknown = await response.json();
 			if (!isSessionResult(sessionResult)) {
@@ -195,8 +197,14 @@
 
 	async function applyAccountFilters(event: SubmitEvent) {
 		event.preventDefault();
-		if (!companyId || filteringAccounts) return;
-		const filters = draftAccountFilters();
+		await refreshAccountDirectory(draftAccountFilters(), true);
+	}
+
+	async function refreshAccountDirectory(
+		filters: AccountFilters,
+		applyFilters = false
+	): Promise<boolean> {
+		if (!companyId || filteringAccounts) return false;
 		filteringAccounts = true;
 		error = '';
 		try {
@@ -205,26 +213,49 @@
 			);
 			if (!response.ok) {
 				error = await problemDetail(response);
-				return;
+				return false;
 			}
 			const result: unknown = await response.json();
 			if (!isAccountPage(result)) {
 				error = 'The filtered account list could not be read. Try again.';
-				return;
+				return false;
 			}
 			visibleAccounts = result.items;
 			nextAccountCursor = result.page.nextCursor;
 			accountPage = 1;
-			appliedAccountSearch = filters.search;
-			appliedAccountTypeFilter = filters.type;
-			appliedAccountStatusFilter = filters.status;
-			appliedAccountPageSize = filters.limit;
+			if (applyFilters) {
+				appliedAccountSearch = filters.search;
+				appliedAccountTypeFilter = filters.type;
+				appliedAccountStatusFilter = filters.status;
+				appliedAccountPageSize = filters.limit;
+			}
 			if (isDefaultActiveFilter(filters)) accounts = result.items;
+			return true;
 		} catch {
 			error = 'Could not search accounts. Check your connection and try again.';
+			return false;
 		} finally {
 			filteringAccounts = false;
 		}
+	}
+
+	async function accountSaved(saved: Account, created: boolean) {
+		const refreshed = await refreshAccountDirectory(appliedAccountFilters());
+		if (!refreshed) {
+			throw new Error('The account was saved, but the directory could not be refreshed. Retry to confirm it.');
+		}
+		if (saved.isActive) {
+			accounts = [...accounts.filter((account) => account.id !== saved.id), saved]
+				.sort((left, right) => left.code.localeCompare(right.code));
+		} else {
+			accounts = accounts.filter((account) => account.id !== saved.id);
+			draftLines = draftLines.map((line) =>
+				line.accountId === saved.id ? { ...line, accountId: '' } : line
+			);
+		}
+		editingAccount = undefined;
+		notice = created ? 'Account created. The directory has been refreshed.' : 'Account updated.';
+		error = '';
 	}
 
 	function draftAccountFilters(): AccountFilters {
@@ -659,6 +690,8 @@
 					filtering={filteringAccounts}
 					loadingNext={loadingMoreAccounts}
 					exporting={exportingAccounts}
+					onCreate={() => (editingAccount = null)}
+					onEdit={(account) => (editingAccount = account)}
 					onSearchChange={(value) => (accountSearch = value)}
 					onTypeChange={(value) => (accountTypeFilter = value)}
 					onStatusChange={(value) => (accountStatusFilter = value)}
@@ -668,6 +701,14 @@
 					onNextPage={() => void showNextAccountPage()}
 					onPreviousPage={showPreviousAccountPage}
 				/>
+				{#if editingAccount !== undefined}
+					<AccountEditor
+						{companyId}
+						account={editingAccount}
+						onClose={() => (editingAccount = undefined)}
+						onSaved={accountSaved}
+					/>
+				{/if}
 			</div>
 		</main>
 	</div>

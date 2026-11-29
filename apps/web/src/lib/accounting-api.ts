@@ -4,12 +4,25 @@ export type AccountType = 'asset' | 'liability' | 'equity' | 'income' | 'expense
 export type AccountStatus = 'active' | 'inactive' | 'all';
 export type AccountExportFormat = 'csv' | 'xlsx';
 
+export interface AccountInput {
+	code: string;
+	name: string;
+	type: AccountType;
+	normalBalance: 'debit' | 'credit';
+	parentAccountId: string;
+}
+
+export interface AccountUpdateInput extends AccountInput {
+	isActive: boolean;
+}
+
 export interface Account {
 	id: string;
 	code: string;
 	name: string;
 	type: AccountType;
 	normalBalance: 'debit' | 'credit';
+	parentAccountId?: string;
 	isSystem: boolean;
 	isActive: boolean;
 }
@@ -28,6 +41,7 @@ export interface AccountPage {
 }
 
 export const accountTypes: AccountType[] = ['asset', 'liability', 'equity', 'income', 'expense'];
+const maxAccountsForEditor = 10_000;
 
 export function accountQueryParams(filters: AccountFilters, cursor?: string): URLSearchParams {
 	const params = new URLSearchParams({
@@ -38,6 +52,56 @@ export function accountQueryParams(filters: AccountFilters, cursor?: string): UR
 	if (filters.type) params.set('type', filters.type);
 	if (cursor) params.set('cursor', cursor);
 	return params;
+}
+
+export async function listCompanyAccounts(companyId: string): Promise<Account[]> {
+	const accounts: Account[] = [];
+	let cursor: string | undefined;
+	do {
+		const params = accountQueryParams(
+			{ search: '', type: '', status: 'all', limit: 200 },
+			cursor
+		);
+		const response = await companyFetch(
+			`/companies/${encodeURIComponent(companyId)}/accounts?${params.toString()}`
+		);
+		if (!response.ok) throw new Error(await problemDetail(response));
+		const result: unknown = await response.json();
+		if (!isAccountPage(result)) throw new Error('The account list could not be read.');
+		accounts.push(...result.items);
+		if (accounts.length > maxAccountsForEditor) {
+			throw new Error('The chart is too large to load parent-account options.');
+		}
+		cursor = result.page.nextCursor ?? undefined;
+	} while (cursor);
+	return accounts;
+}
+
+export async function createCompanyAccount(
+	companyId: string,
+	input: AccountInput,
+	idempotencyKey: string
+): Promise<Account> {
+	return writeCompanyAccount(
+		`/companies/${encodeURIComponent(companyId)}/accounts`,
+		'POST',
+		input,
+		idempotencyKey
+	);
+}
+
+export async function updateCompanyAccount(
+	companyId: string,
+	accountId: string,
+	input: AccountUpdateInput,
+	idempotencyKey: string
+): Promise<Account> {
+	return writeCompanyAccount(
+		`/companies/${encodeURIComponent(companyId)}/accounts/${encodeURIComponent(accountId)}`,
+		'PUT',
+		input,
+		idempotencyKey
+	);
 }
 
 export function isAccountPage(value: unknown): value is AccountPage {
@@ -57,6 +121,23 @@ export function isAccountPage(value: unknown): value is AccountPage {
 		'baseCurrency' in value &&
 		(value.baseCurrency === 'USD' || value.baseCurrency === 'LRD')
 	);
+}
+
+async function writeCompanyAccount(
+	path: string,
+	method: 'POST' | 'PUT',
+	input: AccountInput | AccountUpdateInput,
+	idempotencyKey: string
+): Promise<Account> {
+	const response = await companyFetch(path, {
+		method,
+		headers: { 'Idempotency-Key': idempotencyKey },
+		body: JSON.stringify(input)
+	});
+	if (!response.ok) throw new Error(await problemDetail(response));
+	const result: unknown = await response.json();
+	if (!isAccount(result)) throw new Error('The saved account could not be read.');
+	return result;
 }
 
 export async function downloadCompanyAccountExport(
@@ -105,7 +186,8 @@ function isAccount(value: unknown): value is Account {
 		'isSystem' in value &&
 		typeof value.isSystem === 'boolean' &&
 		'isActive' in value &&
-		typeof value.isActive === 'boolean'
+		typeof value.isActive === 'boolean' &&
+		(!('parentAccountId' in value) || typeof value.parentAccountId === 'string')
 	);
 }
 

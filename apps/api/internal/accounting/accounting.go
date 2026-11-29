@@ -26,6 +26,9 @@ const (
 var (
 	ErrInvalidRequest      = errors.New("invalid accounting request")
 	ErrNotFound            = errors.New("accounting resource not found")
+	ErrAccountConflict     = errors.New("account code already exists")
+	ErrAccountInUse        = errors.New("account structure cannot change after posting")
+	ErrAccountHasChildren  = errors.New("account has active subaccounts")
 	ErrExportTooLarge      = errors.New("account export exceeds the maximum row count")
 	ErrIdempotencyConflict = errors.New("idempotency key was already used for a different request")
 	ErrPeriodLocked        = errors.New("accounting period is locked")
@@ -65,6 +68,28 @@ type AccountQuery struct {
 	Search string
 	Type   string
 	Status string
+}
+
+type AccountCreateInput struct {
+	Code            string `json:"code"`
+	Name            string `json:"name"`
+	Type            string `json:"type"`
+	NormalBalance   string `json:"normalBalance"`
+	ParentAccountID string `json:"parentAccountId"`
+}
+
+type AccountUpdateInput struct {
+	AccountCreateInput
+	IsActive *bool `json:"isActive"`
+}
+
+type AccountWrite struct {
+	Code            string
+	Name            string
+	Type            string
+	NormalBalance   string
+	ParentAccountID string
+	IsActive        bool
 }
 
 type AccountExportAudit struct {
@@ -134,6 +159,8 @@ type JournalEntry struct {
 type Store interface {
 	GetBaseCurrency(context.Context, string) (string, error)
 	ListAccounts(context.Context, string, *AccountCursor, string, string, string, int) ([]Account, error)
+	CreateAccount(context.Context, string, string, string, string, string, AccountWrite) (Account, error)
+	UpdateAccount(context.Context, string, string, string, string, string, string, AccountWrite) (Account, error)
 	RecordAccountExport(context.Context, string, string, AccountExportAudit) error
 	ListJournalEntries(context.Context, string, *JournalCursor, int) ([]JournalEntry, error)
 	CreateJournal(

@@ -16,7 +16,7 @@ import (
 	"github.com/hetawk0/sweetlife-web/apps/api/internal/identity"
 )
 
-const maxJournalBodyBytes = 64 * 1024
+const maxAccountingBodyBytes = 64 * 1024
 
 type HTTPHandler struct {
 	auth    *identity.HTTPHandler
@@ -35,6 +35,14 @@ func (handler *HTTPHandler) Routes() http.Handler {
 	registerAccountingRoutes(mux, "/api/v1/companies/{companyID}/accounts", map[string]http.Handler{
 		http.MethodGet: handler.auth.RequireCompanyPermission(
 			authz.PermissionAccountsManage, http.HandlerFunc(handler.listAccounts),
+		),
+		http.MethodPost: handler.auth.RequireCompanyMutation(
+			authz.PermissionAccountsManage, http.HandlerFunc(handler.createAccount),
+		),
+	})
+	registerAccountingRoutes(mux, "/api/v1/companies/{companyID}/accounts/{accountID}", map[string]http.Handler{
+		http.MethodPut: handler.auth.RequireCompanyMutation(
+			authz.PermissionAccountsManage, http.HandlerFunc(handler.updateAccount),
 		),
 	})
 	registerAccountingRoutes(mux, "/api/v1/companies/{companyID}/accounts/export", map[string]http.Handler{
@@ -96,12 +104,8 @@ func (handler *HTTPHandler) listJournalEntries(w http.ResponseWriter, r *http.Re
 }
 
 func (handler *HTTPHandler) createJournal(w http.ResponseWriter, r *http.Request) {
-	if err := decodeJournalBody(w, r); err != nil {
-		httpapi.WriteProblem(w, r, http.StatusBadRequest, "Bad Request", "The journal entry body is invalid.")
-		return
-	}
 	var input JournalInput
-	if err := decodeJournalBodyValue(r, &input); err != nil {
+	if err := decodeAccountingJSONBody(w, r, &input); err != nil {
 		httpapi.WriteProblem(w, r, http.StatusBadRequest, "Bad Request", "The journal entry body is invalid.")
 		return
 	}
@@ -127,12 +131,8 @@ func (handler *HTTPHandler) createJournal(w http.ResponseWriter, r *http.Request
 }
 
 func (handler *HTTPHandler) reverseJournal(w http.ResponseWriter, r *http.Request) {
-	if err := decodeJournalBody(w, r); err != nil {
-		httpapi.WriteProblem(w, r, http.StatusBadRequest, "Bad Request", "The journal reversal body is invalid.")
-		return
-	}
 	var input ReversalInput
-	if err := decodeJournalBodyValue(r, &input); err != nil {
+	if err := decodeAccountingJSONBody(w, r, &input); err != nil {
 		httpapi.WriteProblem(w, r, http.StatusBadRequest, "Bad Request", "The journal reversal body is invalid.")
 		return
 	}
@@ -164,10 +164,16 @@ func (handler *HTTPHandler) writeError(w http.ResponseWriter, r *http.Request, e
 		httpapi.WriteProblem(w, r, http.StatusBadRequest, "Bad Request", "The accounting request is invalid.")
 	case errors.Is(err, ErrNotFound):
 		httpapi.WriteProblem(w, r, http.StatusNotFound, "Not Found", "The requested accounting resource does not exist.")
+	case errors.Is(err, ErrAccountConflict):
+		httpapi.WriteProblem(w, r, http.StatusConflict, "Conflict", "An account with this code already exists.")
+	case errors.Is(err, ErrAccountInUse):
+		httpapi.WriteProblem(w, r, http.StatusConflict, "Conflict", "Account type, normal balance, and parent cannot change after transactions are posted.")
+	case errors.Is(err, ErrAccountHasChildren):
+		httpapi.WriteProblem(w, r, http.StatusConflict, "Conflict", "Deactivate active subaccounts before deactivating this account.")
 	case errors.Is(err, ErrExportTooLarge):
 		httpapi.WriteProblem(w, r, http.StatusRequestEntityTooLarge, "Export Too Large", "Narrow the account filters and try the export again.")
 	case errors.Is(err, ErrIdempotencyConflict):
-		httpapi.WriteProblem(w, r, http.StatusConflict, "Conflict", "This idempotency key was already used for a different journal entry.")
+		httpapi.WriteProblem(w, r, http.StatusConflict, "Conflict", "This idempotency key was already used for a different request.")
 	case errors.Is(err, ErrPeriodLocked), errors.Is(err, ErrAlreadyReversed):
 		httpapi.WriteProblem(w, r, http.StatusConflict, "Conflict", "The journal entry cannot be posted in the current accounting state.")
 	default:
@@ -204,16 +210,12 @@ func writeInvalidAccountingQuery(w http.ResponseWriter, r *http.Request) {
 	httpapi.WriteProblem(w, r, http.StatusBadRequest, "Bad Request", "The accounting list query is invalid.")
 }
 
-func decodeJournalBody(w http.ResponseWriter, r *http.Request) error {
+func decodeAccountingJSONBody(w http.ResponseWriter, r *http.Request, target any) error {
 	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil || mediaType != "application/json" {
 		return errors.New("content type must be application/json")
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, maxJournalBodyBytes)
-	return nil
-}
-
-func decodeJournalBodyValue(r *http.Request, target any) error {
+	r.Body = http.MaxBytesReader(w, r.Body, maxAccountingBodyBytes)
 	decoder := json.NewDecoder(r.Body)
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(target); err != nil {
