@@ -1,3 +1,36 @@
+<script lang="ts">
+	const companyPhotos = [
+		{
+			src: '/images/water-splash.jpg',
+			alt: 'A splash of water across a blue surface.',
+			label: 'Mineral water',
+			width: 1920,
+			height: 1280
+		},
+		{
+			src: '/images/container-ship.jpg',
+			alt: 'A cargo ship carrying shipping containers at sea.',
+			label: 'Sea cargo',
+			width: 1920,
+			height: 1280
+		},
+		{
+			src: '/images/water-pouring-into-glass.jpg',
+			alt: 'Water being poured into a clear glass.',
+			label: 'Water',
+			width: 1920,
+			height: 1280
+		},
+		{
+			src: '/images/container-port-aerial.jpg',
+			alt: 'Cargo ships and container cranes at a port.',
+			label: 'Cargo',
+			width: 1920,
+			height: 1281
+		}
+	];
+</script>
+
 <svelte:head>
 	<title>Sweet Life Group of Company | Mineral Water and Cargo</title>
 	<meta
@@ -90,6 +123,36 @@
 					See cargo service information
 				</a>
 			</article>
+		</div>
+	</section>
+
+	<section class="border-y border-border bg-surface" aria-labelledby="company-photos-title">
+		<div class="mx-auto max-w-7xl px-5 py-12 sm:px-8 sm:py-16">
+			<div class="mb-8 max-w-2xl">
+				<p class="mb-2 text-xs font-bold tracking-[0.14em] text-sl-leaf-deep">A VISUAL INTRODUCTION</p>
+				<h2 id="company-photos-title" class="mb-3 text-3xl font-bold tracking-tight sm:text-4xl">
+					Water and cargo, at a glance
+				</h2>
+				<p class="m-0 text-sm leading-6 text-text-muted">
+					These illustrative photos do not represent confirmed Sweet Life products, facilities, carriers or partners.
+				</p>
+			</div>
+			<div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+				{#each companyPhotos as photo}
+					<figure class="group overflow-hidden rounded-xl border border-border bg-bg shadow-sm">
+						<img
+							src={photo.src}
+							alt={photo.alt}
+							width={photo.width}
+							height={photo.height}
+							loading="lazy"
+							decoding="async"
+							class="aspect-[4/3] w-full object-cover transition-transform duration-300 group-hover:scale-105"
+						/>
+						<figcaption class="px-4 py-3 text-sm font-semibold text-text">{photo.label}</figcaption>
+					</figure>
+				{/each}
+			</div>
 		</div>
 	</section>
 

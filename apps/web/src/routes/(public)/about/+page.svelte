@@ -110,6 +110,20 @@
 				</div>
 				<div class="rounded-xl border border-border bg-bg p-5">
 					<p class="mb-2 text-sm font-bold text-text">Sweet Life Cargo</p>
+					<figure class="mb-3">
+						<img
+							src="/images/cargo-vessel-docked.jpg"
+							alt="A freight vessel docked at a port."
+							width="1920"
+							height="1279"
+							loading="lazy"
+							decoding="async"
+							class="aspect-[16/9] w-full rounded-lg object-cover"
+						/>
+						<figcaption class="mt-2 text-xs text-text-muted">
+							Illustrative photo; not a confirmed Sweet Life carrier or partner.
+						</figcaption>
+					</figure>
 					<p class="mb-3 text-sm leading-6 text-text-muted">
 						Sweet Life Cargo ships goods by sea and air from China to Liberia and Ghana. Contact the team
 						to confirm route availability, current rates and schedules before booking.
