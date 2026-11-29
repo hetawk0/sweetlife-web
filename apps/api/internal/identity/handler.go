@@ -4,6 +4,7 @@ import (
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"mime"
@@ -1070,6 +1071,18 @@ func (handler *HTTPHandler) writeError(w http.ResponseWriter, r *http.Request, e
 	case errors.Is(err, ErrRateLimited):
 		w.Header().Set("Retry-After", "900")
 		httpapi.WriteProblem(w, r, http.StatusTooManyRequests, "Too Many Requests", "Too many account security attempts. Try again later.")
+	case errors.Is(err, auth.ErrPasswordTooShort):
+		httpapi.WriteProblem(
+			w, r, http.StatusBadRequest, "Bad Request",
+			fmt.Sprintf("Choose a password with at least %d characters.", auth.MinPasswordLength),
+		)
+	case errors.Is(err, auth.ErrPasswordTooLong):
+		httpapi.WriteProblem(
+			w, r, http.StatusBadRequest, "Bad Request",
+			fmt.Sprintf("Choose a password with %d characters or fewer.", auth.MaxPasswordLength),
+		)
+	case errors.Is(err, auth.ErrPasswordInvalidUTF8):
+		httpapi.WriteProblem(w, r, http.StatusBadRequest, "Bad Request", "Enter a valid password.")
 	case errors.Is(err, ErrInvitationInvalid), errors.Is(err, ErrResetTokenInvalid),
 		errors.Is(err, ErrEmailChangeInvalid):
 		httpapi.WriteProblem(w, r, http.StatusBadRequest, "Bad Request", "The link is invalid or has expired.")

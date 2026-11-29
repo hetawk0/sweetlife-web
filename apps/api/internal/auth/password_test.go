@@ -46,6 +46,18 @@ func TestHashPasswordEnforcesLengthBounds(t *testing.T) {
 	}
 }
 
+func TestValidatePasswordAcceptsEightAndRejectsSevenCharacters(t *testing.T) {
+	if err := ValidatePassword("12345678"); err != nil {
+		t.Fatalf("expected an eight-character password to be accepted, got %v", err)
+	}
+	if _, err := HashPassword("12345678"); err != nil {
+		t.Fatalf("expected an eight-character password to be hashable, got %v", err)
+	}
+	if err := ValidatePassword("1234567"); !errors.Is(err, ErrPasswordTooShort) {
+		t.Fatalf("expected a seven-character password to be rejected, got %v", err)
+	}
+}
+
 func TestValidatePasswordCountsUnicodeCodePoints(t *testing.T) {
 	if err := ValidatePassword(strings.Repeat("🔐", MinPasswordLength)); err != nil {
 		t.Fatalf("expected minimum-length Unicode passphrase to be accepted, got %v", err)

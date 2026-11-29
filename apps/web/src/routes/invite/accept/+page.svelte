@@ -2,6 +2,12 @@
 	import { onMount } from 'svelte';
 	import logoUrl from '../../../../../../packages/ui-tokens/assets/logo/SweetLife.webp';
 	import { authFetch, problemDetail } from '../../../lib/auth-api';
+	import {
+		MAX_PASSWORD_LENGTH,
+		MIN_PASSWORD_LENGTH,
+		PASSWORD_LENGTH_HINT,
+		getPasswordLengthError
+	} from '../../../lib/password-policy';
 
 	let token = $state('');
 	let fullName = $state('');
@@ -20,6 +26,11 @@
 
 	async function accept(event: SubmitEvent) {
 		event.preventDefault();
+		const validationError = getPasswordLengthError(password);
+		if (validationError) {
+			error = validationError;
+			return;
+		}
 		busy = true;
 		error = '';
 		try {
@@ -75,7 +86,7 @@
 		<p class="mb-2 text-xs font-bold tracking-[0.14em] text-sl-leaf-deep">TEAM ACCESS</p>
 		<h1 class="mb-2 text-2xl font-bold">Accept your invitation</h1>
 		<p class="mb-6 text-sm leading-6 text-text-muted">
-			Create your account to join the company workspace. Use a passphrase with at least 15 characters.
+			Create your account to join the company workspace.
 		</p>
 		{#if !token}
 			<p class="mb-4 rounded-lg border border-danger/30 bg-danger-bg p-3 text-sm text-danger" role="alert">
@@ -92,7 +103,8 @@
 			</label>
 			<label class="grid gap-1.5 text-sm font-semibold" for="new-password">
 				Password
-				<input id="new-password" type="password" bind:value={password} minlength="15" maxlength="128" autocomplete="new-password" required class="min-h-12 rounded-lg border border-border-input bg-bg px-3 font-normal outline-none focus:border-focus-ring focus:ring-2 focus:ring-focus-ring/20" />
+				<input id="new-password" type="password" bind:value={password} minlength={MIN_PASSWORD_LENGTH} maxlength={MAX_PASSWORD_LENGTH} autocomplete="new-password" aria-describedby="new-password-help" required class="min-h-12 rounded-lg border border-border-input bg-bg px-3 font-normal outline-none focus:border-focus-ring focus:ring-2 focus:ring-focus-ring/20" />
+				<span id="new-password-help" class="text-xs font-normal text-text-muted">{PASSWORD_LENGTH_HINT}</span>
 			</label>
 			<button disabled={busy || !token} class="min-h-12 rounded-lg bg-primary px-4 font-semibold text-on-primary disabled:opacity-60">
 				{busy ? 'Creating account…' : 'Accept invitation'}

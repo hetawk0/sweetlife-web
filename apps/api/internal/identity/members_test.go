@@ -311,25 +311,29 @@ func TestMemberServiceRejectsInvalidCreateWithoutCallingStore(t *testing.T) {
 		t.Fatal(err)
 	}
 	tests := []struct {
-		name  string
-		input MemberCreate
+		name    string
+		input   MemberCreate
+		wantErr error
 	}{
 		{
-			name: "invalid role",
+			name:    "invalid role",
+			wantErr: ErrInvalidMemberRequest,
 			input: MemberCreate{
 				FullName: "Jane Doe", Email: "jane@example.test", Role: "super_admin",
 				Password: "a secure team member passphrase",
 			},
 		},
 		{
-			name: "short password",
+			name:    "short password",
+			wantErr: auth.ErrPasswordTooShort,
 			input: MemberCreate{
 				FullName: "Jane Doe", Email: "jane@example.test", Role: "agent",
 				Password: "short",
 			},
 		},
 		{
-			name: "malformed email",
+			name:    "malformed email",
+			wantErr: ErrInvalidMemberRequest,
 			input: MemberCreate{
 				FullName: "Jane Doe", Email: "invalid", Role: "agent",
 				Password: "a secure team member passphrase",
@@ -341,8 +345,8 @@ func TestMemberServiceRejectsInvalidCreateWithoutCallingStore(t *testing.T) {
 			_, err := service.CreateMember(
 				context.Background(), uuid.NewString(), uuid.NewString(), test.input,
 			)
-			if !errors.Is(err, ErrInvalidMemberRequest) {
-				t.Fatalf("invalid create error = %v", err)
+			if !errors.Is(err, test.wantErr) {
+				t.Fatalf("invalid create error = %v, want %v", err, test.wantErr)
 			}
 		})
 	}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"net/url"
 	"strings"
 	"time"
@@ -193,9 +194,12 @@ func (service *MemberService) CreateMember(
 		!validCompanyRole(input.Role) {
 		return CompanyMember{}, ErrInvalidMemberRequest
 	}
+	if err := auth.ValidatePassword(input.Password); err != nil {
+		return CompanyMember{}, err
+	}
 	passwordHash, err := auth.HashPassword(input.Password)
 	if err != nil {
-		return CompanyMember{}, ErrInvalidMemberRequest
+		return CompanyMember{}, fmt.Errorf("hash company member password: %w", err)
 	}
 	input.Password = passwordHash
 	return service.store.CreateMember(ctx, actorID, companyID, input)
@@ -252,9 +256,12 @@ func (service *MemberService) SetMemberPassword(
 	if actorID == userID {
 		return ErrForbidden
 	}
+	if err := auth.ValidatePassword(password); err != nil {
+		return err
+	}
 	passwordHash, err := auth.HashPassword(password)
 	if err != nil {
-		return ErrInvalidMemberRequest
+		return fmt.Errorf("hash company member password reset: %w", err)
 	}
 	return service.store.SetMemberPassword(
 		ctx, actorID, companyID, userID, passwordHash, requireChange,

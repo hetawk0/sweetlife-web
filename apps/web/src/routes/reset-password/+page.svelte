@@ -2,6 +2,12 @@
 	import { onMount } from 'svelte';
 	import logoUrl from '../../../../../packages/ui-tokens/assets/logo/SweetLife.webp';
 	import { authFetch, problemDetail } from '../../lib/auth-api';
+	import {
+		MAX_PASSWORD_LENGTH,
+		MIN_PASSWORD_LENGTH,
+		PASSWORD_LENGTH_HINT,
+		getPasswordLengthError
+	} from '../../lib/password-policy';
 
 	let token = $state('');
 	let email = $state('');
@@ -19,6 +25,13 @@
 
 	async function submit(event: SubmitEvent) {
 		event.preventDefault();
+		if (token) {
+			const validationError = getPasswordLengthError(password);
+			if (validationError) {
+				error = validationError;
+				return;
+			}
+		}
 		busy = true;
 		error = '';
 		message = '';
@@ -70,7 +83,7 @@
 			{resetComplete
 				? 'Your password has been updated. You can now sign in with your new password.'
 				: token
-				? 'Choose a new passphrase with at least 15 characters.'
+				? PASSWORD_LENGTH_HINT
 				: 'Enter your account email. If it matches an active account, we will send a reset link.'}
 		</p>
 		{#if error}
@@ -84,7 +97,8 @@
 				{#if token}
 					<label class="grid gap-1.5 text-sm font-semibold" for="new-password">
 						New password
-						<input id="new-password" type="password" bind:value={password} minlength="15" maxlength="128" autocomplete="new-password" required class="min-h-12 rounded-lg border border-border-input bg-bg px-3 font-normal outline-none focus:border-focus-ring focus:ring-2 focus:ring-focus-ring/20" />
+						<input id="new-password" type="password" bind:value={password} minlength={MIN_PASSWORD_LENGTH} maxlength={MAX_PASSWORD_LENGTH} autocomplete="new-password" aria-describedby="new-password-help" required class="min-h-12 rounded-lg border border-border-input bg-bg px-3 font-normal outline-none focus:border-focus-ring focus:ring-2 focus:ring-focus-ring/20" />
+						<span id="new-password-help" class="text-xs font-normal text-text-muted">{PASSWORD_LENGTH_HINT}</span>
 					</label>
 				{:else}
 					<label class="grid gap-1.5 text-sm font-semibold" for="email">

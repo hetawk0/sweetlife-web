@@ -1,5 +1,11 @@
 <script lang="ts">
 	import type { CompanyMember } from '../../company-api';
+	import {
+		MAX_PASSWORD_LENGTH,
+		MIN_PASSWORD_LENGTH,
+		PASSWORD_LENGTH_HINT,
+		getPasswordLengthError
+	} from '../../password-policy';
 
 	interface Props {
 		member: CompanyMember;
@@ -17,9 +23,9 @@
 	async function submit(event: SubmitEvent) {
 		event.preventDefault();
 		error = '';
-		const length = [...password].length;
-		if (length < 15 || length > 128) {
-			error = 'Use a password between 15 and 128 characters.';
+		const validationError = getPasswordLengthError(password);
+		if (validationError) {
+			error = validationError;
 			return;
 		}
 		if (password !== confirmation) {
@@ -45,21 +51,25 @@
 				<input
 					bind:value={password}
 					type="password"
-					minlength="15"
-					maxlength="128"
+					minlength={MIN_PASSWORD_LENGTH}
+					maxlength={MAX_PASSWORD_LENGTH}
 					autocomplete="new-password"
+					aria-describedby="member-password-help"
 					required
 					class="min-h-9 rounded-md border border-border-input bg-surface px-2 text-xs font-normal"
 					disabled={resetting}
 				/>
+				<span id="member-password-help" class="text-[11px] font-normal text-text-muted">
+					{PASSWORD_LENGTH_HINT}
+				</span>
 			</label>
 			<label class="grid gap-1 text-xs font-semibold">
 				Confirm password
 				<input
 					bind:value={confirmation}
 					type="password"
-					minlength="15"
-					maxlength="128"
+					minlength={MIN_PASSWORD_LENGTH}
+					maxlength={MAX_PASSWORD_LENGTH}
 					autocomplete="new-password"
 					required
 					class="min-h-9 rounded-md border border-border-input bg-surface px-2 text-xs font-normal"

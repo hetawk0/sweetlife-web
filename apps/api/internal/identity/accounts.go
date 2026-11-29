@@ -139,9 +139,12 @@ func (service *AccountService) AcceptInvitation(
 		if fullName == "" || len(fullName) > 160 {
 			return AcceptedInvitation{}, ErrInvalidAccount
 		}
+		if err := auth.ValidatePassword(password); err != nil {
+			return AcceptedInvitation{}, err
+		}
 		passwordHash, err = auth.HashPassword(password)
 		if err != nil {
-			return AcceptedInvitation{}, fmt.Errorf("%w: %v", ErrInvalidAccount, err)
+			return AcceptedInvitation{}, fmt.Errorf("hash invitation password: %w", err)
 		}
 	}
 	return service.store.AcceptInvitation(ctx, tokenHash[:], authenticatedUserID, fullName, passwordHash)
@@ -205,9 +208,12 @@ func (service *AccountService) CompletePasswordReset(ctx context.Context, token,
 	if err != nil {
 		return ErrResetTokenInvalid
 	}
+	if err := auth.ValidatePassword(password); err != nil {
+		return err
+	}
 	passwordHash, err := auth.HashPassword(password)
 	if err != nil {
-		return fmt.Errorf("%w: %v", ErrInvalidAccount, err)
+		return fmt.Errorf("hash password reset password: %w", err)
 	}
 	_, err = service.store.CompletePasswordReset(ctx, tokenHash[:], passwordHash)
 	return err
