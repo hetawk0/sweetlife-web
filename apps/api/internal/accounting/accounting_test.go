@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -33,9 +34,29 @@ func (store *testStore) ListAccounts(
 	_ context.Context,
 	_ string,
 	cursor *AccountCursor,
+	search string,
+	accountType string,
+	status string,
 	limit int,
 ) ([]Account, error) {
-	accounts := store.accounts
+	accounts := make([]Account, 0, len(store.accounts))
+	for _, account := range store.accounts {
+		if search != "" && !strings.Contains(
+			strings.ToLower(account.Code+" "+account.Name), strings.ToLower(search),
+		) {
+			continue
+		}
+		if accountType != "" && account.Type != accountType {
+			continue
+		}
+		if status == "active" && !account.IsActive {
+			continue
+		}
+		if status == "inactive" && account.IsActive {
+			continue
+		}
+		accounts = append(accounts, account)
+	}
 	if cursor != nil {
 		start := 0
 		for start < len(accounts) && (accounts[start].Code < cursor.Code ||
@@ -213,15 +234,17 @@ func TestListAccountsUsesStableCursorPages(t *testing.T) {
 	t.Parallel()
 
 	accounts := []Account{
-		{ID: uuid.NewString(), Code: "1000"},
-		{ID: uuid.NewString(), Code: "1010"},
+		{ID: uuid.NewString(), Code: "1000", IsActive: true},
+		{ID: uuid.NewString(), Code: "1010", IsActive: true},
 	}
 	companyID := uuid.NewString()
 	service, err := NewService(&testStore{accounts: accounts})
 	if err != nil {
 		t.Fatalf("create accounting service: %v", err)
 	}
-	first, err := service.ListAccounts(context.Background(), companyID, httpapi.PageQuery{Limit: 1})
+	first, err := service.ListAccounts(
+		context.Background(), companyID, AccountQuery{Page: httpapi.PageQuery{Limit: 1}},
+	)
 	if err != nil {
 		t.Fatalf("list first account page: %v", err)
 	}
@@ -231,7 +254,7 @@ func TestListAccountsUsesStableCursorPages(t *testing.T) {
 	second, err := service.ListAccounts(
 		context.Background(),
 		companyID,
-		httpapi.PageQuery{Limit: 1, Cursor: *first.Page.NextCursor},
+		AccountQuery{Page: httpapi.PageQuery{Limit: 1, Cursor: *first.Page.NextCursor}},
 	)
 	if err != nil {
 		t.Fatalf("list second account page: %v", err)
@@ -241,17 +264,84 @@ func TestListAccountsUsesStableCursorPages(t *testing.T) {
 	}
 }
 
+func TestListAccountsFiltersBeforePagination(t *testing.T) {
+	t.Parallel()
+
+	accounts := []Account{
+		{ID: uuid.NewString(), Code: "1000", Name: "Cash", Type: "asset", IsActive: true},
+		{ID: uuid.NewString(), Code: "1010", Name: "Cash reserve", Type: "asset", IsActive: true},
+		{ID: uuid.NewString(), Code: "4000", Name: "Sales", Type: "income", IsActive: true},
+		{ID: uuid.NewString(), Code: "1020", Name: "Old cash", Type: "asset", IsActive: false},
+	}
+	service, err := NewService(&testStore{accounts: accounts})
+	if err != nil {
+		t.Fatalf("create accounting service: %v", err)
+	}
+
+	page, err := service.ListAccounts(context.Background(), uuid.NewString(), AccountQuery{
+		Page: httpapi.PageQuery{Limit: 1}, Search: "cash", Type: "asset", Status: "active",
+	})
+	if err != nil {
+		t.Fatalf("list filtered accounts: %v", err)
+	}
+	if len(page.Items) != 1 || page.Items[0].Name != "Cash" || page.Page.NextCursor == nil {
+		t.Fatalf("filtered first page = %#v", page)
+	}
+	next, err := service.ListAccounts(context.Background(), uuid.NewString(), AccountQuery{
+		Page:   httpapi.PageQuery{Limit: 1, Cursor: *page.Page.NextCursor},
+		Search: "cash", Type: "asset", Status: "active",
+	})
+	if err != nil {
+		t.Fatalf("continue filtered account list: %v", err)
+	}
+	if len(next.Items) != 1 || next.Items[0].Name != "Cash reserve" || next.Page.NextCursor != nil {
+		t.Fatalf("filtered second page = %#v", next)
+	}
+}
+
+func TestListAccountsRejectsInvalidFilters(t *testing.T) {
+	t.Parallel()
+
+	service, err := NewService(&testStore{})
+	if err != nil {
+		t.Fatalf("create accounting service: %v", err)
+	}
+	for name, query := range map[string]AccountQuery{
+		"unknown type": {
+			Page: httpapi.PageQuery{Limit: 1}, Type: "cash",
+		},
+		"unknown status": {
+			Page: httpapi.PageQuery{Limit: 1}, Status: "archived",
+		},
+		"overlong search": {
+			Page: httpapi.PageQuery{Limit: 1}, Search: strings.Repeat("x", 101),
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			if _, err := service.ListAccounts(context.Background(), uuid.NewString(), query); !errors.Is(err, ErrInvalidRequest) {
+				t.Fatalf("invalid account filter error = %v", err)
+			}
+		})
+	}
+}
+
 func TestAccountingCursorRejectsTrailingJSON(t *testing.T) {
 	t.Parallel()
 
-	cursor := encodeCursor(AccountCursor{Code: "1000", ID: uuid.NewString()})
-	decoded, err := decodeAccountCursor(cursor)
+	cursor := encodeCursor(AccountCursor{
+		Code: "1000", ID: uuid.NewString(), Status: "active",
+	})
+	decoded, err := decodeAccountCursor(cursor, "", "", "active")
 	if err != nil || decoded == nil || decoded.Code != "1000" {
 		t.Fatalf("decode valid cursor: cursor=%#v err=%v", decoded, err)
 	}
-	invalid := base64CursorForTest(t, `{"code":"1000","id":"`+uuid.NewString()+`"} {}`)
-	if _, err := decodeAccountCursor(invalid); !errors.Is(err, ErrInvalidRequest) {
+	invalid := base64CursorForTest(t, `{"code":"1000","id":"`+uuid.NewString()+`","search":"","type":"","status":"active"} {}`)
+	if _, err := decodeAccountCursor(invalid, "", "", "active"); !errors.Is(err, ErrInvalidRequest) {
 		t.Fatalf("trailing JSON cursor error = %v", err)
+	}
+	if _, err := decodeAccountCursor(cursor, "cash", "", "active"); !errors.Is(err, ErrInvalidRequest) {
+		t.Fatalf("cursor filter mismatch error = %v", err)
 	}
 }
 

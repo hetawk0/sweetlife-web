@@ -60,11 +60,16 @@
 	let companyName = $state('');
 	let currency = $state('USD');
 	let accounts = $state<Account[]>([]);
+	let visibleAccounts = $state<Account[]>([]);
 	let nextAccountCursor = $state<string | null>(null);
+	let accountSearch = $state('');
+	let accountTypeFilter = $state<Account['type'] | ''>('');
+	let accountStatusFilter = $state<'active' | 'inactive' | 'all'>('active');
 	let journalEntries = $state<JournalEntry[]>([]);
 	let nextJournalCursor = $state<string | null>(null);
 	let loading = $state(true);
 	let loadingMoreAccounts = $state(false);
+	let filteringAccounts = $state(false);
 	let loadingMore = $state(false);
 	let posting = $state(false);
 	let error = $state('');
@@ -109,7 +114,7 @@
 			companyName = membership.name;
 
 			const [accountResponse, journalResponse] = await Promise.all([
-				companyFetch(`/companies/${companyId}/accounts?limit=50`),
+				companyFetch(`/companies/${companyId}/accounts?${accountQueryParams().toString()}`),
 				companyFetch(`/companies/${companyId}/journal-entries?limit=20`)
 			]);
 			if (!accountResponse.ok) {
@@ -127,6 +132,7 @@
 				return;
 			}
 			accounts = accountResult.items;
+			visibleAccounts = accountResult.items;
 			nextAccountCursor = accountResult.page.nextCursor;
 			currency = accountResult.baseCurrency;
 			journalEntries = journalResult.items;
@@ -151,7 +157,7 @@
 		error = '';
 		try {
 			const response = await companyFetch(
-				`/companies/${companyId}/accounts?limit=50&cursor=${encodeURIComponent(nextAccountCursor)}`
+				`/companies/${companyId}/accounts?${accountQueryParams(nextAccountCursor).toString()}`
 			);
 			if (!response.ok) {
 				error = await problemDetail(response);
@@ -162,13 +168,52 @@
 				error = 'The next account page could not be read. Try again.';
 				return;
 			}
-			accounts = [...accounts, ...result.items];
+			visibleAccounts = [...visibleAccounts, ...result.items];
+			if (accountStatusFilter === 'active' && accountSearch.trim() === '' && !accountTypeFilter) {
+				accounts = [...accounts, ...result.items];
+			}
 			nextAccountCursor = result.page.nextCursor;
 		} catch {
 			error = 'Could not load more accounts. Check your connection and try again.';
 		} finally {
 			loadingMoreAccounts = false;
 		}
+	}
+
+	async function applyAccountFilters(event: SubmitEvent) {
+		event.preventDefault();
+		if (!companyId || filteringAccounts) return;
+		filteringAccounts = true;
+		error = '';
+		try {
+			const response = await companyFetch(
+				`/companies/${companyId}/accounts?${accountQueryParams().toString()}`
+			);
+			if (!response.ok) {
+				error = await problemDetail(response);
+				return;
+			}
+			const result: unknown = await response.json();
+			if (!isAccountPage(result)) {
+				error = 'The filtered account list could not be read. Try again.';
+				return;
+			}
+			visibleAccounts = result.items;
+			nextAccountCursor = result.page.nextCursor;
+		} catch {
+			error = 'Could not search accounts. Check your connection and try again.';
+		} finally {
+			filteringAccounts = false;
+		}
+	}
+
+	function accountQueryParams(cursor?: string) {
+		const params = new URLSearchParams({ limit: '50', status: accountStatusFilter });
+		const search = accountSearch.trim();
+		if (search) params.set('search', search);
+		if (accountTypeFilter) params.set('type', accountTypeFilter);
+		if (cursor) params.set('cursor', cursor);
+		return params;
 	}
 
 	async function loadMoreJournals() {
@@ -470,14 +515,48 @@
 					<p class="mb-0 rounded-lg border border-success/30 bg-success-bg p-3 text-sm text-success" role="status">{notice}</p>
 				{/if}
 
+				{#snippet accountDirectory()}
 				<section class="rounded-xl border border-border bg-surface p-5 shadow-sm max-sm:p-4" aria-labelledby="accounts-title">
 					<div class="mb-4 flex items-start justify-between gap-3">
 						<div>
 							<h2 id="accounts-title" class="mb-1 text-lg font-bold">Chart of accounts</h2>
-							<p class="mb-0 text-sm text-text-muted">Starter accounts are ready for Mineral Water bookkeeping.</p>
+							<p class="mb-0 text-sm text-text-muted">Search the company chart by code, name, type, or status.</p>
 						</div>
-						<span class="rounded-full bg-surface-tint px-3 py-1 text-xs font-semibold">{accounts.length} accounts</span>
+						<span class="rounded-full bg-surface-tint px-3 py-1 text-xs font-semibold">{visibleAccounts.length} shown</span>
 					</div>
+					<form class="mb-4 grid gap-3 sm:grid-cols-[minmax(12rem,1fr)_12rem_10rem_auto]" onsubmit={applyAccountFilters}>
+						<label class="grid gap-1 text-xs font-semibold" for="account-search">
+							Search accounts
+							<input
+								id="account-search"
+								bind:value={accountSearch}
+								maxlength="100"
+								placeholder="Code or account name"
+								oninput={() => { nextAccountCursor = null; }}
+								class="min-h-10 rounded-lg border border-border-input bg-bg px-3 text-sm font-normal outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
+							/>
+						</label>
+						<label class="grid gap-1 text-xs font-semibold" for="account-type">
+							Account type
+							<select id="account-type" bind:value={accountTypeFilter} onchange={() => { nextAccountCursor = null; }} class="min-h-10 rounded-lg border border-border-input bg-bg px-3 text-sm font-normal">
+								<option value="">All types</option>
+								{#each accountTypes as type}
+									<option value={type} class="capitalize">{type}</option>
+								{/each}
+							</select>
+						</label>
+						<label class="grid gap-1 text-xs font-semibold" for="account-status">
+							Status
+							<select id="account-status" bind:value={accountStatusFilter} onchange={() => { nextAccountCursor = null; }} class="min-h-10 rounded-lg border border-border-input bg-bg px-3 text-sm font-normal">
+								<option value="active">Active</option>
+								<option value="inactive">Inactive</option>
+								<option value="all">All statuses</option>
+							</select>
+						</label>
+						<button type="submit" disabled={filteringAccounts} class="min-h-10 self-end rounded-lg bg-primary px-4 text-sm font-semibold text-on-primary disabled:opacity-50">
+							{filteringAccounts ? 'Searching…' : 'Search'}
+						</button>
+					</form>
 					<div class="overflow-x-auto">
 						<table class="w-full min-w-[36rem] border-collapse text-left text-sm">
 							<thead>
@@ -486,18 +565,20 @@
 									<th class="px-3 py-2 font-semibold">Account</th>
 									<th class="px-3 py-2 font-semibold">Type</th>
 									<th class="px-3 py-2 font-semibold">Normal balance</th>
+									<th class="px-3 py-2 font-semibold">Status</th>
 								</tr>
 							</thead>
 							<tbody>
-								{#each accounts as account (account.id)}
+								{#each visibleAccounts as account (account.id)}
 									<tr class="border-b border-border last:border-0">
 										<td class="px-3 py-2.5 font-mono text-xs">{account.code}</td>
 										<td class="px-3 py-2.5 font-medium">{account.name}</td>
 										<td class="px-3 py-2.5 capitalize text-text-muted">{account.type.replace('_', ' ')}</td>
 										<td class="px-3 py-2.5 capitalize text-text-muted">{account.normalBalance}</td>
+										<td class="px-3 py-2.5 text-text-muted">{account.isActive ? 'Active' : 'Inactive'}{account.isSystem ? ' · System' : ''}</td>
 									</tr>
 								{:else}
-									<tr><td colspan="4" class="px-3 py-8 text-center text-sm text-text-muted">The chart of accounts is not ready yet. Refresh after business setup.</td></tr>
+									<tr><td colspan="5" class="px-3 py-8 text-center text-sm text-text-muted">No accounts match these filters.</td></tr>
 								{/each}
 							</tbody>
 						</table>
@@ -512,6 +593,7 @@
 						</button>
 					{/if}
 				</section>
+				{/snippet}
 
 				<section class="grid gap-6 xl:grid-cols-[minmax(0,1.15fr)_minmax(20rem,0.85fr)]">
 					<article class="rounded-xl border border-border bg-surface p-5 shadow-sm max-sm:p-4">
@@ -611,6 +693,7 @@
 						{/if}
 					</article>
 				</section>
+				{@render accountDirectory()}
 			</div>
 		</main>
 	</div>

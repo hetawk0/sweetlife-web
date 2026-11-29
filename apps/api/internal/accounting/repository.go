@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -42,21 +43,29 @@ func (repo *Repository) ListAccounts(
 	ctx context.Context,
 	companyID string,
 	cursor *AccountCursor,
+	search string,
+	accountType string,
+	status string,
 	limit int,
 ) ([]Account, error) {
 	var cursorCode, cursorID any
 	if cursor != nil {
 		cursorCode, cursorID = cursor.Code, cursor.ID
 	}
+	search = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(search)
 	rows, err := repo.pool.Query(ctx, `
 		SELECT id::text, code, name, account_type::text, normal_balance,
 		       COALESCE(parent_account_id::text, ''), is_system, is_active
 		FROM accounts
-		WHERE company_id = $1 AND is_active
-		  AND ($2::text IS NULL OR (code, id::text) > ($2, $3))
+		WHERE company_id = $1
+		  AND ($2::text = '' OR code ILIKE '%' || $2 || '%' ESCAPE '\'
+		       OR name ILIKE '%' || $2 || '%' ESCAPE '\')
+		  AND ($3::text = '' OR account_type::text = $3)
+		  AND ($4::text = 'all' OR is_active = ($4::text = 'active'))
+		  AND ($5::text IS NULL OR (code, id::text) > ($5, $6))
 		ORDER BY code, id
-		LIMIT $4
-	`, companyID, cursorCode, cursorID, limit)
+		LIMIT $7
+	`, companyID, search, accountType, status, cursorCode, cursorID, limit)
 	if err != nil {
 		return nil, fmt.Errorf("list accounting accounts: %w", err)
 	}

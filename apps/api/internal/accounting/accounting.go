@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/hetawk0/sweetlife-web/apps/api/internal/httpapi"
@@ -48,8 +49,18 @@ type AccountPage struct {
 }
 
 type AccountCursor struct {
-	Code string `json:"code"`
-	ID   string `json:"id"`
+	Code   string `json:"code"`
+	ID     string `json:"id"`
+	Search string `json:"search"`
+	Type   string `json:"type"`
+	Status string `json:"status"`
+}
+
+type AccountQuery struct {
+	Page   httpapi.PageQuery
+	Search string
+	Type   string
+	Status string
 }
 
 type JournalCursor struct {
@@ -108,7 +119,7 @@ type JournalEntry struct {
 
 type Store interface {
 	GetBaseCurrency(context.Context, string) (string, error)
-	ListAccounts(context.Context, string, *AccountCursor, int) ([]Account, error)
+	ListAccounts(context.Context, string, *AccountCursor, string, string, string, int) ([]Account, error)
 	ListJournalEntries(context.Context, string, *JournalCursor, int) ([]JournalEntry, error)
 	CreateJournal(
 		context.Context, string, string, string, string, time.Time, string, []JournalLine,
@@ -132,12 +143,31 @@ func NewService(store Store) (*Service, error) {
 func (service *Service) ListAccounts(
 	ctx context.Context,
 	companyID string,
-	query httpapi.PageQuery,
+	query AccountQuery,
 ) (AccountPage, error) {
 	if _, err := uuid.Parse(companyID); err != nil {
 		return AccountPage{}, ErrInvalidRequest
 	}
-	cursor, err := decodeAccountCursor(query.Cursor)
+	if query.Page.Limit < 1 || query.Page.Limit > httpapi.MaxPageLimit {
+		return AccountPage{}, ErrInvalidRequest
+	}
+	search := strings.TrimSpace(query.Search)
+	if !utf8.ValidString(search) || strings.ContainsRune(search, '\x00') ||
+		utf8.RuneCountInString(search) > 100 {
+		return AccountPage{}, ErrInvalidRequest
+	}
+	accountType := strings.TrimSpace(strings.ToLower(query.Type))
+	if accountType != "" && !validAccountType(accountType) {
+		return AccountPage{}, ErrInvalidRequest
+	}
+	status := strings.TrimSpace(strings.ToLower(query.Status))
+	if status == "" {
+		status = "active"
+	}
+	if status != "active" && status != "inactive" && status != "all" {
+		return AccountPage{}, ErrInvalidRequest
+	}
+	cursor, err := decodeAccountCursor(query.Page.Cursor, search, accountType, status)
 	if err != nil {
 		return AccountPage{}, ErrInvalidRequest
 	}
@@ -145,12 +175,16 @@ func (service *Service) ListAccounts(
 	if err != nil {
 		return AccountPage{}, err
 	}
-	accounts, err := service.store.ListAccounts(ctx, companyID, cursor, query.Limit+1)
+	accounts, err := service.store.ListAccounts(
+		ctx, companyID, cursor, search, accountType, status, query.Page.Limit+1,
+	)
 	if err != nil {
 		return AccountPage{}, err
 	}
-	page, err := httpapi.NewPage(accounts, query.Limit, func(account Account) string {
-		return encodeCursor(AccountCursor{Code: account.Code, ID: account.ID})
+	page, err := httpapi.NewPage(accounts, query.Page.Limit, func(account Account) string {
+		return encodeCursor(AccountCursor{
+			Code: account.Code, ID: account.ID, Search: search, Type: accountType, Status: status,
+		})
 	})
 	if err != nil {
 		return AccountPage{}, err
@@ -367,19 +401,29 @@ func convertMinorAmount(amount int64, rate *big.Rat) (int64, error) {
 	return quotient.Int64(), nil
 }
 
-func decodeAccountCursor(value string) (*AccountCursor, error) {
+func decodeAccountCursor(value, search, accountType, status string) (*AccountCursor, error) {
 	if value == "" {
 		return nil, nil
 	}
 	var cursor AccountCursor
 	if err := decodeCursor(value, &cursor); err != nil ||
-		!accountCodePattern.MatchString(cursor.Code) {
+		!accountCodePattern.MatchString(cursor.Code) || cursor.Search != search ||
+		cursor.Type != accountType || cursor.Status != status {
 		return nil, ErrInvalidRequest
 	}
 	if _, err := uuid.Parse(cursor.ID); err != nil {
 		return nil, ErrInvalidRequest
 	}
 	return &cursor, nil
+}
+
+func validAccountType(value string) bool {
+	switch value {
+	case "asset", "liability", "equity", "income", "expense":
+		return true
+	default:
+		return false
+	}
 }
 
 func decodeJournalCursor(value string) (*JournalCursor, error) {

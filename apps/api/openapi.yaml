@@ -737,16 +737,19 @@ paths:
   /api/v1/companies/{companyID}/accounts:
     get:
       operationId: listCompanyAccounts
-      summary: List the active chart of accounts
+      summary: Search and list a company's chart of accounts
       tags: [Accounting]
       security: [{ accessCookie: [] }]
       parameters:
         - $ref: "#/components/parameters/CompanyID"
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
         - { name: cursor, in: query, schema: { type: string, maxLength: 2048 } }
+        - { name: search, in: query, description: Case-insensitive match against account code or name., schema: { type: string, maxLength: 100 } }
+        - { name: type, in: query, schema: { type: string, enum: [asset, liability, equity, income, expense] } }
+        - { name: status, in: query, description: Defaults to active accounts., schema: { type: string, enum: [active, inactive, all], default: active } }
       responses:
         "200":
-          description: A company-scoped chart of accounts in stable code order.
+          description: A company-scoped chart of accounts in stable code order. Search and filters are preserved by the opaque cursor.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/AccountPage" }

@@ -72,7 +72,7 @@ func registerAccountingRoutes(mux *http.ServeMux, pattern string, handlers map[s
 
 func (handler *HTTPHandler) listAccounts(w http.ResponseWriter, r *http.Request) {
 	queryValues := r.URL.Query()
-	if err := allowAccountingQuery(queryValues); err != nil {
+	if err := allowAccountingQuery(queryValues, "limit", "cursor", "search", "type", "status"); err != nil {
 		writeInvalidAccountingQuery(w, r)
 		return
 	}
@@ -81,7 +81,26 @@ func (handler *HTTPHandler) listAccounts(w http.ResponseWriter, r *http.Request)
 		writeInvalidAccountingQuery(w, r)
 		return
 	}
-	result, err := handler.service.ListAccounts(r.Context(), r.PathValue("companyID"), pageQuery)
+	search, err := singleAccountingQueryValue(queryValues, "search")
+	if err != nil {
+		writeInvalidAccountingQuery(w, r)
+		return
+	}
+	accountType, err := singleAccountingQueryValue(queryValues, "type")
+	if err != nil {
+		writeInvalidAccountingQuery(w, r)
+		return
+	}
+	status, err := singleAccountingQueryValue(queryValues, "status")
+	if err != nil {
+		writeInvalidAccountingQuery(w, r)
+		return
+	}
+	result, err := handler.service.ListAccounts(
+		r.Context(),
+		r.PathValue("companyID"),
+		AccountQuery{Page: pageQuery, Search: search, Type: accountType, Status: status},
+	)
 	if err != nil {
 		handler.writeError(w, r, err)
 		return
@@ -92,7 +111,7 @@ func (handler *HTTPHandler) listAccounts(w http.ResponseWriter, r *http.Request)
 
 func (handler *HTTPHandler) listJournalEntries(w http.ResponseWriter, r *http.Request) {
 	queryValues := r.URL.Query()
-	if err := allowAccountingQuery(queryValues); err != nil {
+	if err := allowAccountingQuery(queryValues, "limit", "cursor"); err != nil {
 		writeInvalidAccountingQuery(w, r)
 		return
 	}
@@ -189,13 +208,28 @@ func (handler *HTTPHandler) writeError(w http.ResponseWriter, r *http.Request, e
 	}
 }
 
-func allowAccountingQuery(values url.Values) error {
+func allowAccountingQuery(values url.Values, allowed ...string) error {
+	allowedKeys := make(map[string]struct{}, len(allowed))
+	for _, key := range allowed {
+		allowedKeys[key] = struct{}{}
+	}
 	for key := range values {
-		if key != "limit" && key != "cursor" {
+		if _, ok := allowedKeys[key]; !ok {
 			return errors.New("unsupported query parameter")
 		}
 	}
 	return nil
+}
+
+func singleAccountingQueryValue(values url.Values, key string) (string, error) {
+	items := values[key]
+	if len(items) > 1 {
+		return "", errors.New("query parameter must occur once")
+	}
+	if len(items) == 0 {
+		return "", nil
+	}
+	return items[0], nil
 }
 
 func writeInvalidAccountingQuery(w http.ResponseWriter, r *http.Request) {
