@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/hetawk0/sweetlife-web/apps/api/internal/auth"
+	"github.com/hetawk0/sweetlife-web/apps/api/internal/notifications"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -18,7 +19,8 @@ import (
 )
 
 type Repository struct {
-	pool *pgxpool.Pool
+	pool                  *pgxpool.Pool
+	mfaEmailPayloadCipher *notifications.PayloadCipher
 }
 
 func NewRepository(pool *pgxpool.Pool) (*Repository, error) {
@@ -1073,14 +1075,14 @@ func loadSession(ctx context.Context, queryer queryer, sessionID string) (Sessio
 	var mfaVerified pgtype.Timestamptz
 	err := queryer.QueryRow(ctx, `
 		SELECT s.id::text, u.id::text, u.full_name, COALESCE(u.email, ''),
-		       u.platform_role, s.device_name, s.created_at, s.last_seen_at,
+		       u.email_verified_at IS NOT NULL, u.platform_role, s.device_name, s.created_at, s.last_seen_at,
 		       s.access_expires_at, s.expires_at, s.csrf_token_hash, s.mfa_verified_at
 		FROM auth_sessions s
 		JOIN users u ON u.id = s.user_id
 		WHERE s.id = $1 AND s.revoked_at IS NULL AND s.expires_at > now() AND u.is_active
 	`, sessionID).Scan(
 		&session.ID, &session.UserID, &session.FullName, &session.Email,
-		&session.PlatformRole, &session.DeviceName, &session.CreatedAt,
+		&session.EmailVerified, &session.PlatformRole, &session.DeviceName, &session.CreatedAt,
 		&session.LastSeenAt, &session.AccessExpires, &session.ExpiresAt,
 		&session.CSRFTokenHash, &mfaVerified,
 	)

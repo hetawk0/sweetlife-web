@@ -20,6 +20,7 @@ var (
 	ErrAccountUnavailable   = errors.New("account management is unavailable")
 	ErrPasswordReused       = errors.New("new password matches the current password")
 	ErrEmailChangeInvalid   = errors.New("email change link is invalid or expired")
+	ErrMFAEmailUnavailable  = errors.New("MFA email backup is unavailable")
 	ErrInvalidMemberRequest = errors.New("company member request is invalid")
 	ErrLastCompanyOwner     = errors.New("company must retain an active owner")
 )
@@ -45,6 +46,7 @@ type Session struct {
 	UserID        string       `json:"userId"`
 	FullName      string       `json:"fullName"`
 	Email         string       `json:"email"`
+	EmailVerified bool         `json:"emailVerified"`
 	PlatformRole  string       `json:"platformRole"`
 	Memberships   []Membership `json:"memberships"`
 	DeviceName    string       `json:"deviceName"`
@@ -88,6 +90,11 @@ type Challenge struct {
 	Purpose              ChallengePurpose
 	TOTPSecretEnc        []byte
 	PendingTOTPSecretEnc []byte
+}
+
+type MFAEmailOptions struct {
+	Available bool `json:"emailCodeAvailable"`
+	Requested bool `json:"emailCodeRequested"`
 }
 
 type Invitation struct {

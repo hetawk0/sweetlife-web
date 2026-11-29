@@ -81,11 +81,17 @@ func (handler *HTTPHandler) Routes() http.Handler {
 	mux.HandleFunc("PUT /password", handler.changePassword)
 	mux.HandleFunc("POST /email-changes", handler.requestEmailChange)
 	mux.HandleFunc("POST /email-changes/verify", handler.completeEmailChange)
+	mux.HandleFunc("POST /email-verifications", handler.requestEmailVerification)
+	mux.HandleFunc("POST /email-verifications/code", handler.verifyEmailCode)
+	mux.HandleFunc("POST /email-verifications/verify", handler.completeEmailVerification)
 	mux.HandleFunc("POST /password-resets", handler.requestPasswordReset)
 	mux.HandleFunc("POST /password-resets/complete", handler.completePasswordReset)
 	mux.HandleFunc("POST /sessions", handler.createSession)
 	mux.HandleFunc("POST /mfa/enrollments", handler.startMFAEnrollment)
 	mux.HandleFunc("POST /mfa/enrollments/confirm", handler.confirmMFAEnrollment)
+	mux.HandleFunc("GET /mfa/options", handler.mfaOptions)
+	mux.HandleFunc("POST /mfa/email-codes", handler.requestMFAEmailCode)
+	mux.HandleFunc("POST /mfa/email-codes/verify", handler.verifyMFAEmailCode)
 	mux.HandleFunc("POST /mfa/challenges", handler.verifyMFA)
 	mux.HandleFunc("POST /tokens", handler.refreshSession)
 	mux.HandleFunc("GET /session", handler.currentSession)
@@ -271,6 +277,88 @@ func (handler *HTTPHandler) completeEmailChange(w http.ResponseWriter, r *http.R
 	}
 	handler.clearSessionCookies(w)
 	handler.clearChallengeCookie(w)
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (handler *HTTPHandler) requestEmailVerification(w http.ResponseWriter, r *http.Request) {
+	if !handler.requireSameOrigin(w, r) {
+		return
+	}
+	session, ok := handler.authenticatedSession(w, r)
+	if !ok || !handler.validateCSRF(w, r, session.CSRFTokenHash) {
+		return
+	}
+	var body struct {
+		CurrentPassword string `json:"currentPassword"`
+	}
+	if !decodeBody(w, r, &body) {
+		return
+	}
+	if handler.accounts == nil {
+		handler.writeError(w, r, ErrAccountUnavailable)
+		return
+	}
+	if err := handler.accounts.RequestEmailVerification(
+		r.Context(), session.UserID, body.CurrentPassword, r.RemoteAddr,
+	); err != nil {
+		handler.writeError(w, r, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	httpapi.WriteJSON(w, http.StatusAccepted, map[string]string{
+		"message": "A verification email with a link and code has been queued for your current address.",
+	})
+}
+
+func (handler *HTTPHandler) verifyEmailCode(w http.ResponseWriter, r *http.Request) {
+	if !handler.requireSameOrigin(w, r) {
+		return
+	}
+	session, ok := handler.authenticatedSession(w, r)
+	if !ok || !handler.validateCSRF(w, r, session.CSRFTokenHash) {
+		return
+	}
+	var body struct {
+		Code string `json:"code"`
+	}
+	if !decodeBody(w, r, &body) {
+		return
+	}
+	if handler.accounts == nil {
+		handler.writeError(w, r, ErrAccountUnavailable)
+		return
+	}
+	if err := handler.accounts.VerifyEmailCode(
+		r.Context(), session.UserID, body.Code, r.RemoteAddr,
+	); err != nil {
+		handler.writeError(w, r, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (handler *HTTPHandler) completeEmailVerification(w http.ResponseWriter, r *http.Request) {
+	if !handler.requireSameOrigin(w, r) {
+		return
+	}
+	var body struct {
+		Token string `json:"token"`
+	}
+	if !decodeBody(w, r, &body) {
+		return
+	}
+	if handler.accounts == nil {
+		handler.writeError(w, r, ErrAccountUnavailable)
+		return
+	}
+	if err := handler.accounts.CompleteEmailVerification(
+		r.Context(), body.Token, r.RemoteAddr,
+	); err != nil {
+		handler.writeError(w, r, err)
+		return
+	}
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -559,6 +647,72 @@ func (handler *HTTPHandler) confirmMFAEnrollment(w http.ResponseWriter, r *http.
 	})
 }
 
+func (handler *HTTPHandler) mfaOptions(w http.ResponseWriter, r *http.Request) {
+	challenge, ok := handler.challengeCookie(w, r)
+	if !ok {
+		return
+	}
+	options, err := handler.authService.MFAEmailOptions(r.Context(), challenge)
+	if err != nil {
+		handler.writeError(w, r, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	httpapi.WriteJSON(w, http.StatusOK, options)
+}
+
+func (handler *HTTPHandler) requestMFAEmailCode(w http.ResponseWriter, r *http.Request) {
+	if !handler.requireSameOrigin(w, r) {
+		return
+	}
+	challenge, ok := handler.challengeCookie(w, r)
+	if !ok {
+		return
+	}
+	options, err := handler.authService.RequestMFAEmailCode(r.Context(), challenge)
+	if err != nil {
+		handler.writeError(w, r, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	httpapi.WriteJSON(w, http.StatusAccepted, options)
+}
+
+func (handler *HTTPHandler) verifyMFAEmailCode(w http.ResponseWriter, r *http.Request) {
+	if !handler.requireSameOrigin(w, r) {
+		return
+	}
+	challenge, ok := handler.challengeCookie(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		Code       string `json:"code"`
+		DeviceName string `json:"deviceName"`
+	}
+	if !decodeBody(w, r, &body) {
+		return
+	}
+	if body.DeviceName == "" {
+		body.DeviceName = "Web browser"
+	}
+	if len(r.UserAgent()) > 512 {
+		httpapi.WriteProblem(w, r, http.StatusBadRequest, "Bad Request", "The browser details are too long.")
+		return
+	}
+	session, err := handler.authService.VerifyMFAEmailCode(
+		r.Context(), challenge, body.Code, body.DeviceName, r.UserAgent(),
+	)
+	if err != nil {
+		handler.writeError(w, r, err)
+		return
+	}
+	handler.setSessionCookies(w, session)
+	handler.clearChallengeCookie(w)
+	w.Header().Set("Cache-Control", "no-store")
+	httpapi.WriteJSON(w, http.StatusCreated, map[string]any{"session": session.Session})
+}
+
 func (handler *HTTPHandler) verifyMFA(w http.ResponseWriter, r *http.Request) {
 	if !handler.requireSameOrigin(w, r) {
 		return
@@ -815,6 +969,8 @@ func (handler *HTTPHandler) writeError(w http.ResponseWriter, r *http.Request, e
 		httpapi.WriteProblem(w, r, http.StatusNotFound, "Not Found", "The requested resource does not exist.")
 	case errors.Is(err, ErrMFAUnavailable):
 		httpapi.WriteProblem(w, r, http.StatusServiceUnavailable, "Service Unavailable", "Multi-factor authentication is not configured.")
+	case errors.Is(err, ErrMFAEmailUnavailable):
+		httpapi.WriteProblem(w, r, http.StatusServiceUnavailable, "Service Unavailable", "Email backup verification is not available.")
 	case errors.Is(err, ErrEmailUnavailable):
 		httpapi.WriteProblem(w, r, http.StatusServiceUnavailable, "Service Unavailable", "Transactional email is not configured.")
 	case errors.Is(err, ErrAccountUnavailable):
@@ -827,6 +983,8 @@ func (handler *HTTPHandler) writeError(w http.ResponseWriter, r *http.Request, e
 	case errors.Is(err, ErrInvitationInvalid), errors.Is(err, ErrResetTokenInvalid),
 		errors.Is(err, ErrEmailChangeInvalid):
 		httpapi.WriteProblem(w, r, http.StatusBadRequest, "Bad Request", "The link is invalid or has expired.")
+	case errors.Is(err, ErrEmailVerificationInvalid):
+		httpapi.WriteProblem(w, r, http.StatusBadRequest, "Bad Request", "The email verification code or link is invalid or has expired.")
 	case errors.Is(err, ErrInvalidAccount):
 		httpapi.WriteProblem(w, r, http.StatusBadRequest, "Bad Request", "The account details are invalid.")
 	case errors.Is(err, ErrInvalidMemberRequest):
@@ -837,6 +995,8 @@ func (handler *HTTPHandler) writeError(w http.ResponseWriter, r *http.Request, e
 		httpapi.WriteProblem(w, r, http.StatusForbidden, "Forbidden", "A valid company invitation is required to create an account.")
 	case errors.Is(err, ErrLastCompanyOwner):
 		httpapi.WriteProblem(w, r, http.StatusConflict, "Conflict", "The company must retain at least one active owner.")
+	case errors.Is(err, ErrEmailAlreadyVerified):
+		httpapi.WriteProblem(w, r, http.StatusConflict, "Conflict", "This email address is already verified.")
 	case errors.Is(err, ErrAccountExists), errors.Is(err, ErrInvitationExists),
 		errors.Is(err, ErrGoogleIdentityLinked):
 		httpapi.WriteProblem(w, r, http.StatusConflict, "Conflict", "The account or invitation conflicts with an existing record.")

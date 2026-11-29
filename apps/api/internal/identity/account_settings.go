@@ -110,6 +110,110 @@ func (service *AccountService) RequestEmailChange(
 	)
 }
 
+func (service *AccountService) RequestEmailVerification(
+	ctx context.Context,
+	userID, currentPassword, clientAddress string,
+) error {
+	if !service.emailEnabled || service.payloadCipher == nil {
+		return ErrEmailUnavailable
+	}
+	if len(service.authService.mfaKey) != 32 {
+		return ErrMFAUnavailable
+	}
+	user, err := service.reauthenticate(ctx, userID, currentPassword, clientAddress)
+	if err != nil {
+		return err
+	}
+	if !validEmail(user.Email) {
+		return ErrInvalidAccount
+	}
+
+	token, tokenHash, err := auth.NewOpaqueToken()
+	if err != nil {
+		return fmt.Errorf("generate email verification token: %w", err)
+	}
+	code, err := newSixDigitCode()
+	if err != nil {
+		return fmt.Errorf("generate email verification code: %w", err)
+	}
+	codeHash := service.authService.hashEmailVerificationCode(tokenHash[:], code)
+	verificationData := email.TemplateData{
+		Name:      user.FullName,
+		ActionURL: service.appBaseURL + "/verify-email#token=" + url.QueryEscape(token),
+		Code:      code,
+	}
+	verificationKey := "email-verification:" + hex.EncodeToString(tokenHash[:])
+	verificationPayload, err := service.sealEmailWithIdempotencyKey(
+		"email_verification", user.Email, verificationKey, verificationData,
+	)
+	if err != nil {
+		return err
+	}
+	return service.store.CreateEmailVerification(
+		ctx, user.ID, user.Email, tokenHash[:], codeHash, service.now().Add(10*time.Minute),
+		verificationPayload, verificationKey,
+	)
+}
+
+func (service *AccountService) VerifyEmailCode(
+	ctx context.Context,
+	userID, code, clientAddress string,
+) error {
+	if len(service.authService.mfaKey) != 32 {
+		return ErrMFAUnavailable
+	}
+	if userID == "" || !isEmailMFAOTP(code) {
+		return ErrEmailVerificationInvalid
+	}
+	user, err := service.authService.store.FindUserByID(ctx, userID)
+	if err != nil {
+		return err
+	}
+	allowed, err := service.authService.AllowEmailVerificationAttempt(
+		ctx, "email-verification-code:"+user.ID, clientAddress,
+	)
+	if err != nil {
+		return err
+	}
+	if !allowed {
+		return ErrRateLimited
+	}
+	challengeHash, err := service.store.GetEmailVerificationChallenge(ctx, userID)
+	if err != nil {
+		return err
+	}
+	codeHash := service.authService.hashEmailVerificationCode(challengeHash, code)
+	valid, err := service.store.ConsumeEmailVerificationCode(
+		ctx, userID, challengeHash, codeHash,
+	)
+	if err != nil {
+		return err
+	}
+	if !valid {
+		return ErrEmailVerificationInvalid
+	}
+	return nil
+}
+
+func (service *AccountService) CompleteEmailVerification(
+	ctx context.Context,
+	token, clientAddress string,
+) error {
+	tokenHash, err := auth.HashOpaqueToken(token)
+	if err != nil {
+		return ErrEmailVerificationInvalid
+	}
+	identifier := "email-verification-link:" + hex.EncodeToString(tokenHash[:])
+	allowed, err := service.authService.AllowEmailVerificationAttempt(ctx, identifier, clientAddress)
+	if err != nil {
+		return err
+	}
+	if !allowed {
+		return ErrRateLimited
+	}
+	return service.store.CompleteEmailVerification(ctx, tokenHash[:])
+}
+
 func (service *AccountService) CompleteEmailChange(
 	ctx context.Context,
 	token, clientAddress string,
@@ -144,7 +248,7 @@ func (service *AccountService) reauthenticate(
 	if identifier == "" {
 		identifier = user.ID
 	}
-	allowed, err := service.authService.AllowRecoveryAttempt(ctx, identifier, clientAddress)
+	allowed, err := service.authService.AllowReauthenticationAttempt(ctx, identifier, clientAddress)
 	if err != nil {
 		return User{}, err
 	}
@@ -184,24 +288,37 @@ func (service *AccountService) sealEmail(
 	templateKey, recipient, idempotencyPrefix string,
 	data email.TemplateData,
 ) ([]byte, string, error) {
-	if _, err := email.RenderTemplate(templateKey, recipient, data); err != nil {
-		return nil, "", err
-	}
 	_, tokenHash, err := auth.NewOpaqueToken()
 	if err != nil {
 		return nil, "", fmt.Errorf("generate email notification key: %w", err)
 	}
 	idempotencyKey := idempotencyPrefix + hex.EncodeToString(tokenHash[:])
+	sealedPayload, err := service.sealEmailWithIdempotencyKey(
+		templateKey, recipient, idempotencyKey, data,
+	)
+	if err != nil {
+		return nil, "", err
+	}
+	return sealedPayload, idempotencyKey, nil
+}
+
+func (service *AccountService) sealEmailWithIdempotencyKey(
+	templateKey, recipient, idempotencyKey string,
+	data email.TemplateData,
+) ([]byte, error) {
+	if _, err := email.RenderTemplate(templateKey, recipient, data); err != nil {
+		return nil, err
+	}
 	payload, err := json.Marshal(data)
 	if err != nil {
-		return nil, "", fmt.Errorf("encode email notification: %w", err)
+		return nil, fmt.Errorf("encode email notification: %w", err)
 	}
 	sealedPayload, err := service.payloadCipher.Seal(payload, notifications.PayloadContext{
 		Category: "account_security", TemplateKey: templateKey,
 		RecipientEmail: recipient, IdempotencyKey: idempotencyKey,
 	})
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
-	return sealedPayload, idempotencyKey, nil
+	return sealedPayload, nil
 }

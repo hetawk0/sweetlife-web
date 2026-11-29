@@ -14,33 +14,43 @@ import (
 )
 
 type fakeAccountStore struct {
-	user                  User
-	invitation            Invitation
-	invitationHash        []byte
-	invitationEmail       []byte
-	invitationIdempotency string
-	resetHash             []byte
-	resetEmail            []byte
-	resetIdempotency      string
-	completedHash         []byte
-	passwordHash          string
-	profileName           string
-	changedPasswordHash   string
-	passwordChangeSession string
-	passwordChangeEmail   string
-	passwordChangePayload []byte
-	passwordChangeKey     string
-	emailChangeHash       []byte
-	emailChangeOldEmail   string
-	emailChangeNewEmail   string
-	emailChangePayload    []byte
-	emailChangeKey        string
-	emailOldNoticePayload []byte
-	emailOldNoticeKey     string
-	completedEmailHash    []byte
-	resetExpiry           time.Time
-	acceptResult          AcceptedInvitation
-	err                   error
+	user                      User
+	invitation                Invitation
+	invitationHash            []byte
+	invitationEmail           []byte
+	invitationIdempotency     string
+	resetHash                 []byte
+	resetEmail                []byte
+	resetIdempotency          string
+	completedHash             []byte
+	passwordHash              string
+	profileName               string
+	changedPasswordHash       string
+	passwordChangeSession     string
+	passwordChangeEmail       string
+	passwordChangePayload     []byte
+	passwordChangeKey         string
+	emailChangeHash           []byte
+	emailChangeOldEmail       string
+	emailChangeNewEmail       string
+	emailChangePayload        []byte
+	emailChangeKey            string
+	emailOldNoticePayload     []byte
+	emailOldNoticeKey         string
+	completedEmailHash        []byte
+	emailVerificationEmail    string
+	emailVerificationHash     []byte
+	emailVerificationCode     []byte
+	emailVerificationExpiry   time.Time
+	emailVerificationPayload  []byte
+	emailVerificationKey      string
+	completedVerificationHash []byte
+	consumedVerificationHash  []byte
+	consumedVerificationCode  []byte
+	emailVerificationValid    bool
+	resetExpiry               time.Time
+	acceptResult              AcceptedInvitation
+	err                       error
 }
 
 func (store *fakeAccountStore) FindUserByEmail(context.Context, string) (User, error) {
@@ -147,6 +157,47 @@ func (store *fakeAccountStore) CompleteEmailChange(
 	return store.err
 }
 
+func (store *fakeAccountStore) CreateEmailVerification(
+	_ context.Context,
+	_, emailAddress string,
+	tokenHash, codeHash []byte,
+	expiresAt time.Time,
+	payload []byte,
+	idempotencyKey string,
+) error {
+	store.emailVerificationEmail = emailAddress
+	store.emailVerificationHash = append([]byte(nil), tokenHash...)
+	store.emailVerificationCode = append([]byte(nil), codeHash...)
+	store.emailVerificationExpiry = expiresAt
+	store.emailVerificationPayload = append([]byte(nil), payload...)
+	store.emailVerificationKey = idempotencyKey
+	return store.err
+}
+
+func (store *fakeAccountStore) GetEmailVerificationChallenge(
+	context.Context, string,
+) ([]byte, error) {
+	if len(store.emailVerificationHash) == 0 {
+		return nil, ErrEmailVerificationInvalid
+	}
+	return append([]byte(nil), store.emailVerificationHash...), store.err
+}
+
+func (store *fakeAccountStore) CompleteEmailVerification(
+	_ context.Context, tokenHash []byte,
+) error {
+	store.completedVerificationHash = append([]byte(nil), tokenHash...)
+	return store.err
+}
+
+func (store *fakeAccountStore) ConsumeEmailVerificationCode(
+	_ context.Context, _ string, challengeHash, codeHash []byte,
+) (bool, error) {
+	store.consumedVerificationHash = append([]byte(nil), challengeHash...)
+	store.consumedVerificationCode = append([]byte(nil), codeHash...)
+	return store.emailVerificationValid, store.err
+}
+
 func newTestAccountService(
 	t *testing.T,
 	store *fakeAccountStore,
@@ -158,7 +209,9 @@ func newTestAccountService(
 	if err != nil {
 		t.Fatalf("create session manager: %v", err)
 	}
-	authService, err := NewAuthService(authStore, sessions, nil, make([]byte, 32))
+	authService, err := NewAuthService(
+		authStore, sessions, make([]byte, 32), make([]byte, 32),
+	)
 	if err != nil {
 		t.Fatalf("create auth service: %v", err)
 	}
@@ -186,7 +239,9 @@ func newProfileTestAccountService(
 	if err != nil {
 		t.Fatalf("create session manager: %v", err)
 	}
-	authService, err := NewAuthService(authStore, sessions, nil, make([]byte, 32))
+	authService, err := NewAuthService(
+		authStore, sessions, make([]byte, 32), make([]byte, 32),
+	)
 	if err != nil {
 		t.Fatalf("create auth service: %v", err)
 	}
@@ -365,6 +420,115 @@ func TestEmailChangeUsesOneTimeTokenAndEncryptedNotifications(t *testing.T) {
 	}
 	if string(store.completedEmailHash) != string(store.emailChangeHash) {
 		t.Fatal("email verification must consume the stored token hash")
+	}
+}
+
+func TestRequestEmailVerificationSendsLinkAndOneTimeCode(t *testing.T) {
+	t.Parallel()
+
+	oldHash, err := auth.HashPassword("old secure password phrase")
+	if err != nil {
+		t.Fatalf("hash test password: %v", err)
+	}
+	store := &fakeAccountStore{}
+	service, payloadCipher := newProfileTestAccountService(t, store, User{
+		ID: "user-1", FullName: "Ada Lovelace", Email: "ada@example.test",
+		PasswordHash: oldHash, IsActive: true,
+	})
+	if err := service.RequestEmailVerification(
+		context.Background(), "user-1", "old secure password phrase", "127.0.0.1:1234",
+	); err != nil {
+		t.Fatalf("request current email verification: %v", err)
+	}
+	if store.emailVerificationEmail != "ada@example.test" ||
+		len(store.emailVerificationHash) != 32 || len(store.emailVerificationCode) != 32 ||
+		!store.emailVerificationExpiry.After(time.Now()) ||
+		!strings.HasPrefix(store.emailVerificationKey, "email-verification:") {
+		t.Fatal("email verification request was not stored with its expected token and expiry")
+	}
+
+	plaintext, err := payloadCipher.Open(store.emailVerificationPayload, notifications.PayloadContext{
+		Category: "account_security", TemplateKey: "email_verification",
+		RecipientEmail: "ada@example.test", IdempotencyKey: store.emailVerificationKey,
+	})
+	if err != nil {
+		t.Fatalf("decrypt email verification message: %v", err)
+	}
+	var data email.TemplateData
+	if err := json.Unmarshal(plaintext, &data); err != nil {
+		t.Fatalf("decode email verification message: %v", err)
+	}
+	verificationURL, err := url.Parse(data.ActionURL)
+	if err != nil {
+		t.Fatalf("parse email verification link: %v", err)
+	}
+	token := strings.TrimPrefix(verificationURL.Fragment, "token=")
+	tokenHash, err := auth.HashOpaqueToken(token)
+	if err != nil || verificationURL.Path != "/verify-email" || token == "" ||
+		string(tokenHash[:]) != string(store.emailVerificationHash) {
+		t.Fatalf("email verification link does not match stored token: url=%q err=%v", data.ActionURL, err)
+	}
+	if !isEmailMFAOTP(data.Code) {
+		t.Fatalf("verification code has invalid format: %q", data.Code)
+	}
+	if strings.Contains(string(store.emailVerificationPayload), token) ||
+		strings.Contains(string(store.emailVerificationPayload), data.Code) {
+		t.Fatal("email verification link and code must remain encrypted in the outbox")
+	}
+
+	store.emailVerificationValid = true
+	if err := service.VerifyEmailCode(
+		context.Background(), "user-1", data.Code, "127.0.0.1:1234",
+	); err != nil {
+		t.Fatalf("verify email with code: %v", err)
+	}
+	if string(store.consumedVerificationHash) != string(store.emailVerificationHash) ||
+		len(store.consumedVerificationCode) != 32 {
+		t.Fatal("verification code was not checked against the active challenge hash")
+	}
+}
+
+func TestCompleteEmailVerificationUsesSingleUseTokenHash(t *testing.T) {
+	t.Parallel()
+
+	oldHash, err := auth.HashPassword("old secure password phrase")
+	if err != nil {
+		t.Fatalf("hash test password: %v", err)
+	}
+	store := &fakeAccountStore{}
+	service, payloadCipher := newProfileTestAccountService(t, store, User{
+		ID: "user-1", FullName: "Ada Lovelace", Email: "ada@example.test",
+		PasswordHash: oldHash, IsActive: true,
+	})
+	if err := service.RequestEmailVerification(
+		context.Background(), "user-1", "old secure password phrase", "127.0.0.1:1234",
+	); err != nil {
+		t.Fatalf("request current email verification: %v", err)
+	}
+	plaintext, err := payloadCipher.Open(store.emailVerificationPayload, notifications.PayloadContext{
+		Category: "account_security", TemplateKey: "email_verification",
+		RecipientEmail: "ada@example.test", IdempotencyKey: store.emailVerificationKey,
+	})
+	if err != nil {
+		t.Fatalf("decrypt email verification message: %v", err)
+	}
+	var data email.TemplateData
+	if err := json.Unmarshal(plaintext, &data); err != nil {
+		t.Fatalf("decode email verification message: %v", err)
+	}
+	verificationURL, err := url.Parse(data.ActionURL)
+	if err != nil {
+		t.Fatalf("parse email verification link: %v", err)
+	}
+	token := strings.TrimPrefix(verificationURL.Fragment, "token=")
+	if err := service.CompleteEmailVerification(
+		context.Background(), token, "127.0.0.1:1234",
+	); err != nil {
+		t.Fatalf("complete email verification: %v", err)
+	}
+	tokenHash, err := auth.HashOpaqueToken(token)
+	if err != nil || string(tokenHash[:]) != string(store.completedVerificationHash) {
+		t.Fatalf("email verification did not store only the token hash: err=%v", err)
 	}
 }
 

@@ -156,6 +156,46 @@ func (repo *Repository) claim(ctx context.Context, limit int) ([]queuedEmail, er
 	`); err != nil {
 		return nil, fmt.Errorf("expire stale password reset emails: %w", err)
 	}
+	if _, err := tx.Exec(ctx, `
+		UPDATE email_outbox e
+		SET status = 'failed', locked_at = NULL,
+		    last_error = 'MFA email code expired before email delivery'
+		WHERE e.template_key = 'mfa_login_code'
+		  AND (
+		      e.status IN ('pending', 'failed')
+		      OR (e.status = 'processing' AND e.locked_at < now() - interval '5 minutes')
+		  )
+		  AND NOT EXISTS (
+		      SELECT 1
+		      FROM auth_challenges c
+		      WHERE e.idempotency_key = 'mfa-login-email:' || encode(c.token_hash, 'hex')
+		        AND c.purpose = 'mfa_login' AND c.consumed_at IS NULL
+		        AND c.expires_at > now() AND c.attempts < 10
+		        AND c.mfa_email_code_requested_at > now() - interval '10 minutes'
+		  )
+	`); err != nil {
+		return nil, fmt.Errorf("expire stale MFA email codes: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `
+		UPDATE email_outbox e
+		SET status = 'failed', locked_at = NULL,
+		    last_error = 'email verification expired before email delivery'
+		WHERE e.template_key = 'email_verification'
+		  AND (
+		      e.status IN ('pending', 'failed')
+		      OR (e.status = 'processing' AND e.locked_at < now() - interval '5 minutes')
+		  )
+		  AND NOT EXISTS (
+		      SELECT 1
+		      FROM email_verification_challenges c
+		      JOIN users u ON u.id = c.user_id
+		      WHERE e.idempotency_key = 'email-verification:' || encode(c.token_hash, 'hex')
+		        AND c.consumed_at IS NULL AND c.expires_at > now() AND c.attempts < 5
+		        AND c.email = u.email AND u.is_active AND u.email_verified_at IS NULL
+		  )
+	`); err != nil {
+		return nil, fmt.Errorf("expire stale email verification messages: %w", err)
+	}
 
 	rows, err := tx.Query(ctx, `
 		WITH candidates AS (
@@ -166,8 +206,32 @@ func (repo *Repository) claim(ctx context.Context, limit int) ([]queuedEmail, er
 				OR (status = 'processing' AND locked_at < now() - interval '5 minutes')
 			)
 			  AND (template_key <> 'password_reset' OR created_at > now() - interval '30 minutes')
+			AND (
+			    template_key <> 'mfa_login_code'
+			    OR EXISTS (
+			        SELECT 1
+			        FROM auth_challenges c
+			        WHERE email_outbox.idempotency_key = 'mfa-login-email:' || encode(c.token_hash, 'hex')
+			          AND c.purpose = 'mfa_login' AND c.consumed_at IS NULL
+			          AND c.expires_at > now() AND c.attempts < 10
+			          AND c.mfa_email_code_requested_at > now() - interval '10 minutes'
+			    )
+			)
+			AND (
+			    template_key <> 'email_verification'
+			    OR EXISTS (
+			        SELECT 1
+			        FROM email_verification_challenges c
+			        JOIN users u ON u.id = c.user_id
+			        WHERE email_outbox.idempotency_key = 'email-verification:' || encode(c.token_hash, 'hex')
+			          AND c.consumed_at IS NULL AND c.expires_at > now() AND c.attempts < 5
+			          AND c.email = u.email AND u.is_active AND u.email_verified_at IS NULL
+			    )
+			)
 			ORDER BY
-				CASE WHEN template_key = 'password_reset' THEN 0 ELSE 1 END,
+				CASE WHEN template_key = 'mfa_login_code' THEN 0
+				     WHEN template_key = 'email_verification' THEN 1
+				     WHEN template_key = 'password_reset' THEN 2 ELSE 3 END,
 				CASE WHEN template_key = 'password_reset' THEN created_at END DESC,
 				available_at, created_at, id
 			LIMIT $2

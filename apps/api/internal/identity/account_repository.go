@@ -2,6 +2,7 @@ package identity
 
 import (
 	"context"
+	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -332,6 +333,12 @@ func (repo *Repository) CompleteEmailChange(ctx context.Context, tokenHash []byt
 	`, userID); err != nil {
 		return fmt.Errorf("invalidate authentication challenges after email change: %w", err)
 	}
+	if _, err := tx.Exec(ctx, `
+		UPDATE email_verification_challenges SET consumed_at = COALESCE(consumed_at, now())
+		WHERE user_id = $1 AND consumed_at IS NULL
+	`, userID); err != nil {
+		return fmt.Errorf("invalidate current-email verification after email change: %w", err)
+	}
 	before, err := json.Marshal(map[string]string{"email": oldEmail})
 	if err != nil {
 		return fmt.Errorf("encode previous email audit values: %w", err)
@@ -363,6 +370,290 @@ func (repo *Repository) CompleteEmailChange(ctx context.Context, tokenHash []byt
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("commit verified email change: %w", err)
+	}
+	return nil
+}
+
+func (repo *Repository) CreateEmailVerification(
+	ctx context.Context,
+	userID, emailAddress string,
+	tokenHash, codeHash []byte,
+	expiresAt time.Time,
+	sealedPayload []byte,
+	idempotencyKey string,
+) error {
+	if userID == "" || !validEmail(emailAddress) || len(tokenHash) != 32 || len(codeHash) != 32 ||
+		!expiresAt.After(time.Now()) || len(sealedPayload) == 0 || idempotencyKey == "" {
+		return ErrInvalidAccount
+	}
+	tx, err := repo.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin email verification request: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	var currentEmail string
+	var verified bool
+	err = tx.QueryRow(ctx, `
+		SELECT COALESCE(email, ''), email_verified_at IS NOT NULL
+		FROM users WHERE id = $1 AND is_active FOR UPDATE
+	`, userID).Scan(&currentEmail, &verified)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("load email verification account: %w", err)
+	}
+	if currentEmail != emailAddress {
+		return ErrInvalidAccount
+	}
+	if verified {
+		return ErrEmailAlreadyVerified
+	}
+	if _, err := tx.Exec(ctx, `
+		UPDATE email_verification_challenges SET consumed_at = now()
+		WHERE user_id = $1 AND consumed_at IS NULL
+	`, userID); err != nil {
+		return fmt.Errorf("replace previous email verification request: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO email_verification_challenges
+			(token_hash, user_id, email, code_hash, expires_at)
+		VALUES ($1, $2, $3, $4, $5)
+	`, tokenHash, userID, emailAddress, codeHash, expiresAt); err != nil {
+		return fmt.Errorf("save email verification request: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO email_outbox
+			(category, template_key, recipient_email, payload_enc, idempotency_key)
+		VALUES ('account_security', 'email_verification', $1, $2, $3)
+	`, emailAddress, sealedPayload, idempotencyKey); err != nil {
+		return fmt.Errorf("enqueue email verification message: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO audit_log
+			(actor_user_id, action, entity_type, entity_id, before_values, after_values)
+		VALUES (
+			$1, 'user.email.verification_requested', 'user', $1,
+			'{"emailVerified":false}', '{"verificationRequested":true}'
+		)
+	`, userID); err != nil {
+		return fmt.Errorf("record email verification request: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit email verification request: %w", err)
+	}
+	return nil
+}
+
+func (repo *Repository) GetEmailVerificationChallenge(
+	ctx context.Context,
+	userID string,
+) ([]byte, error) {
+	var tokenHash []byte
+	err := repo.pool.QueryRow(ctx, `
+		SELECT c.token_hash
+		FROM email_verification_challenges c
+		JOIN users u ON u.id = c.user_id
+		WHERE c.user_id = $1 AND c.email = u.email
+		  AND c.consumed_at IS NULL AND c.expires_at > now()
+		  AND c.attempts < 5 AND u.is_active
+		  AND u.email_verified_at IS NULL
+		ORDER BY c.created_at DESC
+		LIMIT 1
+	`, userID).Scan(&tokenHash)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrEmailVerificationInvalid
+	}
+	if err != nil {
+		return nil, fmt.Errorf("load active email verification challenge: %w", err)
+	}
+	return tokenHash, nil
+}
+
+func (repo *Repository) CompleteEmailVerification(ctx context.Context, tokenHash []byte) error {
+	if len(tokenHash) != 32 {
+		return ErrEmailVerificationInvalid
+	}
+	tx, err := repo.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin email verification: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	var userID string
+	err = tx.QueryRow(ctx, `
+		SELECT user_id::text
+		FROM email_verification_challenges
+		WHERE token_hash = $1 AND consumed_at IS NULL AND expires_at > now()
+	`, tokenHash).Scan(&userID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrEmailVerificationInvalid
+	}
+	if err != nil {
+		return fmt.Errorf("find email verification challenge: %w", err)
+	}
+	var currentEmail string
+	var verified bool
+	err = tx.QueryRow(ctx, `
+		SELECT COALESCE(email, ''), email_verified_at IS NOT NULL
+		FROM users WHERE id = $1 AND is_active FOR UPDATE
+	`, userID).Scan(&currentEmail, &verified)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrEmailVerificationInvalid
+	}
+	if err != nil {
+		return fmt.Errorf("lock email verification account: %w", err)
+	}
+	if verified {
+		return ErrEmailVerificationInvalid
+	}
+	var challengeEmail string
+	err = tx.QueryRow(ctx, `
+		SELECT email
+		FROM email_verification_challenges
+		WHERE token_hash = $1 AND user_id = $2
+		  AND consumed_at IS NULL AND expires_at > now()
+		FOR UPDATE
+	`, tokenHash, userID).Scan(&challengeEmail)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrEmailVerificationInvalid
+	}
+	if err != nil {
+		return fmt.Errorf("lock email verification challenge: %w", err)
+	}
+	if currentEmail != challengeEmail {
+		return ErrEmailVerificationInvalid
+	}
+	result, err := tx.Exec(ctx, `
+		UPDATE users SET email_verified_at = now(), updated_at = now()
+		WHERE id = $1 AND email = $2 AND email_verified_at IS NULL
+	`, userID, challengeEmail)
+	if err != nil {
+		return fmt.Errorf("mark account email verified: %w", err)
+	}
+	if result.RowsAffected() != 1 {
+		return ErrEmailVerificationInvalid
+	}
+	if _, err := tx.Exec(ctx, `
+		UPDATE email_verification_challenges SET consumed_at = now()
+		WHERE user_id = $1 AND consumed_at IS NULL
+	`, userID); err != nil {
+		return fmt.Errorf("consume email verification challenges: %w", err)
+	}
+	if err := recordEmailVerified(ctx, tx, userID); err != nil {
+		return err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit email verification: %w", err)
+	}
+	return nil
+}
+
+func (repo *Repository) ConsumeEmailVerificationCode(
+	ctx context.Context,
+	userID string,
+	challengeHash, codeHash []byte,
+) (bool, error) {
+	if userID == "" || len(challengeHash) != 32 || len(codeHash) != 32 {
+		return false, ErrEmailVerificationInvalid
+	}
+	tx, err := repo.pool.Begin(ctx)
+	if err != nil {
+		return false, fmt.Errorf("begin email verification code check: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	var currentEmail string
+	var storedHash []byte
+	var verified bool
+	err = tx.QueryRow(ctx, `
+		SELECT COALESCE(email, ''), email_verified_at IS NOT NULL
+		FROM users WHERE id = $1 AND is_active FOR UPDATE
+	`, userID).Scan(&currentEmail, &verified)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("lock email verification account for code: %w", err)
+	}
+	if verified {
+		return false, nil
+	}
+	var challengeEmail string
+	err = tx.QueryRow(ctx, `
+		SELECT email, code_hash
+		FROM email_verification_challenges
+		WHERE token_hash = $1 AND user_id = $2
+		  AND consumed_at IS NULL AND expires_at > now()
+		  AND attempts < 5
+		FOR UPDATE
+	`, challengeHash, userID).Scan(&challengeEmail, &storedHash)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("load email verification code challenge: %w", err)
+	}
+	if currentEmail != challengeEmail {
+		if _, err := tx.Exec(ctx, `
+			UPDATE email_verification_challenges SET consumed_at = now()
+			WHERE token_hash = $1 AND consumed_at IS NULL
+		`, challengeHash); err != nil {
+			return false, fmt.Errorf("invalidate stale email verification challenge: %w", err)
+		}
+		if err := tx.Commit(ctx); err != nil {
+			return false, fmt.Errorf("commit stale email verification challenge: %w", err)
+		}
+		return false, nil
+	}
+	if subtle.ConstantTimeCompare(storedHash, codeHash) != 1 {
+		if _, err := tx.Exec(ctx, `
+			UPDATE email_verification_challenges SET attempts = attempts + 1
+			WHERE token_hash = $1 AND attempts < 5
+		`, challengeHash); err != nil {
+			return false, fmt.Errorf("record invalid email verification code: %w", err)
+		}
+		if err := tx.Commit(ctx); err != nil {
+			return false, fmt.Errorf("commit invalid email verification code: %w", err)
+		}
+		return false, nil
+	}
+	result, err := tx.Exec(ctx, `
+		UPDATE users SET email_verified_at = now(), updated_at = now()
+		WHERE id = $1 AND email = $2 AND email_verified_at IS NULL
+	`, userID, challengeEmail)
+	if err != nil {
+		return false, fmt.Errorf("mark account email verified with code: %w", err)
+	}
+	if result.RowsAffected() != 1 {
+		return false, ErrEmailVerificationInvalid
+	}
+	if _, err := tx.Exec(ctx, `
+		UPDATE email_verification_challenges SET consumed_at = now()
+		WHERE user_id = $1 AND consumed_at IS NULL
+	`, userID); err != nil {
+		return false, fmt.Errorf("consume email verification challenges: %w", err)
+	}
+	if err := recordEmailVerified(ctx, tx, userID); err != nil {
+		return false, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return false, fmt.Errorf("commit email verification code: %w", err)
+	}
+	return true, nil
+}
+
+func recordEmailVerified(ctx context.Context, tx pgx.Tx, userID string) error {
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO audit_log
+			(actor_user_id, action, entity_type, entity_id, before_values, after_values)
+		VALUES (
+			$1, 'user.email.verified', 'user', $1,
+			'{"emailVerified":false}', '{"emailVerified":true}'
+		)
+	`, userID); err != nil {
+		return fmt.Errorf("record verified account email: %w", err)
 	}
 	return nil
 }

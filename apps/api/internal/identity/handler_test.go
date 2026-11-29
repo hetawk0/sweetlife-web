@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/hetawk0/sweetlife-web/apps/api/internal/auth"
+	"github.com/hetawk0/sweetlife-web/apps/api/internal/notifications"
 )
 
 func TestLoginRouteSetsSecureHttpOnlySessionCookies(t *testing.T) {
@@ -97,6 +98,103 @@ func TestAuthMutationRejectsUnexpectedOrigin(t *testing.T) {
 
 	if response.Code != http.StatusForbidden {
 		t.Fatalf("unexpected origin status = %d, want %d", response.Code, http.StatusForbidden)
+	}
+}
+
+func TestMFAEmailBackupRoutesRequireChallengeAndRequestCode(t *testing.T) {
+	t.Parallel()
+
+	store := &fakeAuthenticatorStore{
+		challenge: Challenge{
+			UserID: "super-admin-1", Purpose: ChallengeMFAlogin,
+		},
+		mfaEmailOptions: MFAEmailOptions{Available: true},
+	}
+	sessions, err := NewSessionManager(&fakeSessionStore{})
+	if err != nil {
+		t.Fatalf("create session manager: %v", err)
+	}
+	service, err := NewAuthService(store, sessions, make([]byte, 32), make([]byte, 32))
+	if err != nil {
+		t.Fatalf("create auth service: %v", err)
+	}
+	handler, err := NewHTTPHandler(service, sessions, "https://sweetlife.example")
+	if err != nil {
+		t.Fatalf("create auth handler: %v", err)
+	}
+	challengeToken, _, err := auth.NewOpaqueToken()
+	if err != nil {
+		t.Fatalf("create MFA challenge: %v", err)
+	}
+
+	request := httptest.NewRequest(http.MethodGet, "/api/v1/auth/mfa/options", nil)
+	request.AddCookie(&http.Cookie{Name: challengeCookieName, Value: challengeToken})
+	response := httptest.NewRecorder()
+	handler.Routes().ServeHTTP(response, request)
+	if response.Code != http.StatusOK ||
+		!strings.Contains(response.Body.String(), `"emailCodeAvailable":true`) {
+		t.Fatalf("MFA options response = %d / %s", response.Code, response.Body.String())
+	}
+
+	request = httptest.NewRequest(http.MethodPost, "/api/v1/auth/mfa/email-codes", nil)
+	request.Header.Set("Origin", "https://sweetlife.example")
+	request.AddCookie(&http.Cookie{Name: challengeCookieName, Value: challengeToken})
+	response = httptest.NewRecorder()
+	handler.Routes().ServeHTTP(response, request)
+	if response.Code != http.StatusAccepted ||
+		!strings.Contains(response.Body.String(), `"emailCodeRequested":true`) {
+		t.Fatalf("MFA email request response = %d / %s", response.Code, response.Body.String())
+	}
+	if store.mfaEmailQueued != 1 {
+		t.Fatalf("email code queued %d times, want exactly once", store.mfaEmailQueued)
+	}
+}
+
+func TestCurrentEmailVerificationLinkRouteUsesSingleUseToken(t *testing.T) {
+	t.Parallel()
+
+	store := &fakeAccountStore{}
+	payloadCipher, err := notifications.NewPayloadCipher(make([]byte, 32))
+	if err != nil {
+		t.Fatalf("create email payload cipher: %v", err)
+	}
+	sessions, err := NewSessionManager(&fakeSessionStore{})
+	if err != nil {
+		t.Fatalf("create session manager: %v", err)
+	}
+	authService, err := NewAuthService(
+		&fakeAuthenticatorStore{rateAllowed: true}, sessions, nil, make([]byte, 32),
+	)
+	if err != nil {
+		t.Fatalf("create auth service: %v", err)
+	}
+	accounts, err := NewAccountService(
+		store, authService, true, payloadCipher, "https://sweetlife.example",
+	)
+	if err != nil {
+		t.Fatalf("create account service: %v", err)
+	}
+	handler, err := NewHTTPHandler(authService, sessions, "https://sweetlife.example")
+	if err != nil {
+		t.Fatalf("create auth handler: %v", err)
+	}
+	handler.SetAccountService(accounts)
+	token, tokenHash, err := auth.NewOpaqueToken()
+	if err != nil {
+		t.Fatalf("create email verification token: %v", err)
+	}
+	request := httptest.NewRequest(
+		http.MethodPost, "/api/v1/auth/email-verifications/verify",
+		strings.NewReader(`{"token":"`+token+`"}`),
+	)
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Origin", "https://sweetlife.example")
+	response := httptest.NewRecorder()
+	handler.Routes().ServeHTTP(response, request)
+
+	if response.Code != http.StatusNoContent ||
+		string(store.completedVerificationHash) != string(tokenHash[:]) {
+		t.Fatalf("email verification link response = %d / %s", response.Code, response.Body.String())
 	}
 }
 

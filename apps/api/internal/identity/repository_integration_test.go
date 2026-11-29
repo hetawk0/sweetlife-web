@@ -1,7 +1,10 @@
 package identity
 
 import (
+	"bytes"
 	"context"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"net"
 	"net/url"
@@ -12,41 +15,15 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/hetawk0/sweetlife-web/apps/api/internal/auth"
+	"github.com/hetawk0/sweetlife-web/apps/api/internal/email"
 	"github.com/hetawk0/sweetlife-web/apps/api/internal/httpapi"
+	"github.com/hetawk0/sweetlife-web/apps/api/internal/notifications"
 	"github.com/hetawk0/sweetlife-web/db"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func TestPostgresSessionRotationAndRateLimiting(t *testing.T) {
-	databaseURL := os.Getenv("SWEETLIFE_TEST_DATABASE_URL")
-	remoteTestURL := os.Getenv("TEST_DATABASE_URL")
-	if databaseURL == "" {
-		databaseURL = remoteTestURL
-	}
-	if databaseURL == "" {
-		t.Skip("set SWEETLIFE_TEST_DATABASE_URL to an isolated local database")
-	}
-	parsed, err := url.Parse(databaseURL)
-	if err != nil {
-		t.Fatal("integration test database URL is invalid")
-	}
-	remoteOptIn := os.Getenv("SWEETLIFE_ALLOW_REMOTE_TEST_DATABASE") == "true" &&
-		remoteTestURL != "" && databaseURL == remoteTestURL
-	localTestDatabase := isLoopbackHost(parsed.Hostname()) && strings.HasSuffix(parsed.Path, "_test")
-	if !localTestDatabase && !remoteOptIn {
-		t.Fatal("integration tests require a loopback *_test database or explicit remote test database opt-in")
-	}
-
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-	defer cancel()
-	pool, err := pgxpool.New(ctx, databaseURL)
-	if err != nil {
-		t.Fatal("connect to isolated PostgreSQL test database")
-	}
-	defer pool.Close()
-	if _, err := db.ApplyMigrations(ctx, pool); err != nil {
-		t.Fatalf("apply schema to isolated PostgreSQL test database: %v", err)
-	}
+	ctx, pool := openIntegrationTestDatabase(t)
 
 	repository, err := NewRepository(pool)
 	if err != nil {
@@ -167,7 +144,7 @@ func TestPostgresSessionRotationAndRateLimiting(t *testing.T) {
 		t.Fatalf("create database session: %v", err)
 	}
 	resolved, err := manager.Resolve(ctx, credentials.AccessToken)
-	if err != nil || resolved.UserID != userID || len(resolved.Memberships) != 1 {
+	if err != nil || resolved.UserID != userID || !resolved.EmailVerified || len(resolved.Memberships) != 1 {
 		t.Fatalf("resolve session: session=%#v err=%v", resolved, err)
 	}
 	if resolved.Memberships[0].CompanyID != companyID || resolved.Memberships[0].Role != "owner" {
@@ -390,6 +367,305 @@ func TestPostgresSessionRotationAndRateLimiting(t *testing.T) {
 	if invitation.ID == "" {
 		t.Fatal("repository did not return the created invitation")
 	}
+
+	mfaKey := bytes.Repeat([]byte{9}, 32)
+	mfaSecret, err := auth.NewTOTPSecret()
+	if err != nil {
+		t.Fatalf("create integration TOTP secret: %v", err)
+	}
+	encryptedMFASecret, err := auth.EncryptTOTPSecret(mfaKey, mfaSecret)
+	if err != nil {
+		t.Fatalf("encrypt integration TOTP secret: %v", err)
+	}
+	mfaUserID := uuid.NewString()
+	mfaEmail := "mfa-" + mfaUserID + "@example.test"
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO users (
+			id, full_name, email, password_hash, platform_role, email_verified_at, totp_secret_enc, totp_enabled_at
+		)
+		VALUES ($1, 'MFA Test Admin', $2, 'unused-test-hash', 'super_admin', now(), $3, now())
+	`, mfaUserID, mfaEmail, encryptedMFASecret); err != nil {
+		t.Fatalf("create Super Admin MFA account: %v", err)
+	}
+	challengeToken, _, err := auth.NewOpaqueToken()
+	if err != nil {
+		t.Fatalf("create MFA email challenge token: %v", err)
+	}
+	challengeTokenHash, err := auth.HashOpaqueToken(challengeToken)
+	if err != nil {
+		t.Fatalf("hash MFA email challenge token: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO auth_challenges (token_hash, user_id, purpose, expires_at)
+		VALUES ($1, $2, 'mfa_login', now() + interval '10 minutes')
+	`, challengeTokenHash[:], mfaUserID); err != nil {
+		t.Fatalf("store MFA email challenge: %v", err)
+	}
+	payloadCipher, err := notifications.NewPayloadCipher(bytes.Repeat([]byte{7}, 32))
+	if err != nil {
+		t.Fatalf("create MFA outbox cipher: %v", err)
+	}
+	repository.SetMFAEmailPayloadCipher(payloadCipher)
+	sessionManager, err := NewSessionManager(repository)
+	if err != nil {
+		t.Fatalf("create MFA test session manager: %v", err)
+	}
+	authService, err := NewAuthService(repository, sessionManager, mfaKey, bytes.Repeat([]byte{3}, 32))
+	if err != nil {
+		t.Fatalf("create MFA test service: %v", err)
+	}
+	options, err := authService.RequestMFAEmailCode(ctx, challengeToken)
+	if err != nil || !options.Available || !options.Requested {
+		t.Fatalf("request MFA backup email: options=%#v err=%v", options, err)
+	}
+	idempotencyKey := "mfa-login-email:" + hex.EncodeToString(challengeTokenHash[:])
+	var payloadEnc []byte
+	if err := pool.QueryRow(ctx, `
+		SELECT payload_enc FROM email_outbox WHERE idempotency_key = $1
+	`, idempotencyKey).Scan(&payloadEnc); err != nil {
+		t.Fatalf("load encrypted MFA email payload: %v", err)
+	}
+	plaintext, err := payloadCipher.Open(payloadEnc, notifications.PayloadContext{
+		Category: "account_security", TemplateKey: "mfa_login_code",
+		RecipientEmail: mfaEmail, IdempotencyKey: idempotencyKey,
+	})
+	if err != nil {
+		t.Fatalf("decrypt MFA email payload for test: %v", err)
+	}
+	var emailData email.TemplateData
+	if err := json.Unmarshal(plaintext, &emailData); err != nil {
+		t.Fatalf("decode MFA email payload: %v", err)
+	}
+	var storedCodeHash []byte
+	if err := pool.QueryRow(ctx, `
+		SELECT mfa_email_code_hash
+		FROM auth_challenges WHERE token_hash = $1
+	`, challengeTokenHash[:]).Scan(&storedCodeHash); err != nil {
+		t.Fatalf("read stored MFA code hash: %v", err)
+	}
+	if !isEmailMFAOTP(emailData.Code) || len(storedCodeHash) != 32 ||
+		bytes.Contains(payloadEnc, []byte(emailData.Code)) || bytes.Equal(storedCodeHash, []byte(emailData.Code)) {
+		t.Fatal("MFA code was not safely stored in the encrypted outbox")
+	}
+	credentials, err = authService.VerifyMFAEmailCode(
+		ctx, challengeToken, emailData.Code, "Integration test", "test-agent",
+	)
+	if err != nil || credentials.Session.ID == "" {
+		t.Fatalf("verify MFA email code: session=%#v err=%v", credentials.Session, err)
+	}
+	assertAuthChallengeConsumed(t, ctx, pool, challengeTokenHash[:])
+}
+
+func TestPostgresEmailVerificationWithLinkAndCode(t *testing.T) {
+	ctx, pool := openIntegrationTestDatabase(t)
+	repository, err := NewRepository(pool)
+	if err != nil {
+		t.Fatalf("create identity repository: %v", err)
+	}
+	payloadCipher, err := notifications.NewPayloadCipher(bytes.Repeat([]byte{7}, 32))
+	if err != nil {
+		t.Fatalf("create email payload cipher: %v", err)
+	}
+	sessionManager, err := NewSessionManager(repository)
+	if err != nil {
+		t.Fatalf("create session manager: %v", err)
+	}
+	authService, err := NewAuthService(
+		repository, sessionManager, bytes.Repeat([]byte{5}, 32), bytes.Repeat([]byte{3}, 32),
+	)
+	if err != nil {
+		t.Fatalf("create authentication service: %v", err)
+	}
+	accountService, err := NewAccountService(
+		repository, authService, true, payloadCipher, "https://sweetlife.example",
+	)
+	if err != nil {
+		t.Fatalf("create account service: %v", err)
+	}
+
+	password := "integration email verification password"
+	passwordHash, err := auth.HashPassword(password)
+	if err != nil {
+		t.Fatalf("hash email verification test password: %v", err)
+	}
+	codeUserID, linkUserID := uuid.NewString(), uuid.NewString()
+	codeEmail := "verify-code-" + codeUserID + "@example.test"
+	linkEmail := "verify-link-" + linkUserID + "@example.test"
+	t.Cleanup(func() {
+		cleanupCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		for _, user := range []struct {
+			id    string
+			email string
+		}{{codeUserID, codeEmail}, {linkUserID, linkEmail}} {
+			if _, err := pool.Exec(cleanupCtx,
+				`DELETE FROM email_verification_challenges WHERE user_id = $1`, user.id,
+			); err != nil {
+				t.Errorf("clean email verification challenges: %v", err)
+			}
+			if _, err := pool.Exec(cleanupCtx, `
+				DELETE FROM email_outbox
+				WHERE recipient_email = $1 AND template_key = 'email_verification'
+			`, user.email); err != nil {
+				t.Errorf("clean email verification outbox entries: %v", err)
+			}
+			if _, err := pool.Exec(cleanupCtx, `
+				UPDATE users
+				SET full_name = 'Inactive integration test account',
+				    email = 'inactive-test+' || id::text || '@example.invalid',
+				    password_hash = NULL, email_verified_at = NULL,
+				    is_active = false, updated_at = now()
+				WHERE id = $1
+			`, user.id); err != nil {
+				t.Errorf("anonymize email verification test account: %v", err)
+			}
+		}
+	})
+	for _, user := range []struct {
+		id    string
+		name  string
+		email string
+	}{
+		{codeUserID, "Email Code Test", codeEmail},
+		{linkUserID, "Email Link Test", linkEmail},
+	} {
+		if _, err := pool.Exec(ctx, `
+			INSERT INTO users (id, full_name, email, password_hash)
+			VALUES ($1, $2, $3, $4)
+		`, user.id, user.name, user.email, passwordHash); err != nil {
+			t.Fatalf("create unverified test account: %v", err)
+		}
+	}
+
+	if err := accountService.RequestEmailVerification(
+		ctx, codeUserID, password, "127.0.0.1:1234",
+	); err != nil {
+		t.Fatalf("request code verification: %v", err)
+	}
+	var codePayload []byte
+	var codeKey string
+	if err := pool.QueryRow(ctx, `
+		SELECT payload_enc, idempotency_key FROM email_outbox
+		WHERE recipient_email = $1 AND template_key = 'email_verification'
+	`, codeEmail).Scan(&codePayload, &codeKey); err != nil {
+		t.Fatalf("load encrypted code verification email: %v", err)
+	}
+	codePlaintext, err := payloadCipher.Open(codePayload, notifications.PayloadContext{
+		Category: "account_security", TemplateKey: "email_verification",
+		RecipientEmail: codeEmail, IdempotencyKey: codeKey,
+	})
+	if err != nil {
+		t.Fatalf("decrypt code verification email: %v", err)
+	}
+	var codeData email.TemplateData
+	if err := json.Unmarshal(codePlaintext, &codeData); err != nil {
+		t.Fatalf("decode code verification email: %v", err)
+	}
+	if !isEmailMFAOTP(codeData.Code) || bytes.Contains(codePayload, []byte(codeData.Code)) {
+		t.Fatal("email verification code was not encrypted in the outbox")
+	}
+	wrongCode := "000000"
+	if codeData.Code == wrongCode {
+		wrongCode = "000001"
+	}
+	if err := accountService.VerifyEmailCode(
+		ctx, codeUserID, wrongCode, "127.0.0.1:1234",
+	); !errors.Is(err, ErrEmailVerificationInvalid) {
+		t.Fatalf("wrong email verification code error = %v", err)
+	}
+	if err := accountService.VerifyEmailCode(
+		ctx, codeUserID, codeData.Code, "127.0.0.1:1234",
+	); err != nil {
+		t.Fatalf("verify email with code: %v", err)
+	}
+	var emailVerified bool
+	if err := pool.QueryRow(ctx, `
+		SELECT email_verified_at IS NOT NULL FROM users WHERE id = $1
+	`, codeUserID).Scan(&emailVerified); err != nil || !emailVerified {
+		t.Fatalf("code verification state = %t, err=%v", emailVerified, err)
+	}
+
+	if err := accountService.RequestEmailVerification(
+		ctx, linkUserID, password, "127.0.0.1:1234",
+	); err != nil {
+		t.Fatalf("request link verification: %v", err)
+	}
+	var linkPayload []byte
+	var linkKey string
+	if err := pool.QueryRow(ctx, `
+		SELECT payload_enc, idempotency_key FROM email_outbox
+		WHERE recipient_email = $1 AND template_key = 'email_verification'
+	`, linkEmail).Scan(&linkPayload, &linkKey); err != nil {
+		t.Fatalf("load encrypted link verification email: %v", err)
+	}
+	linkPlaintext, err := payloadCipher.Open(linkPayload, notifications.PayloadContext{
+		Category: "account_security", TemplateKey: "email_verification",
+		RecipientEmail: linkEmail, IdempotencyKey: linkKey,
+	})
+	if err != nil {
+		t.Fatalf("decrypt link verification email: %v", err)
+	}
+	var linkData email.TemplateData
+	if err := json.Unmarshal(linkPlaintext, &linkData); err != nil {
+		t.Fatalf("decode link verification email: %v", err)
+	}
+	linkURL, err := url.Parse(linkData.ActionURL)
+	if err != nil {
+		t.Fatalf("parse link verification URL: %v", err)
+	}
+	linkToken := strings.TrimPrefix(linkURL.Fragment, "token=")
+	if linkToken == "" {
+		t.Fatal("verification email does not contain a link token")
+	}
+	if err := accountService.CompleteEmailVerification(
+		ctx, linkToken, "127.0.0.1:1234",
+	); err != nil {
+		t.Fatalf("verify email with link: %v", err)
+	}
+	if err := accountService.CompleteEmailVerification(
+		ctx, linkToken, "127.0.0.1:1234",
+	); !errors.Is(err, ErrEmailVerificationInvalid) {
+		t.Fatalf("reused email verification link error = %v", err)
+	}
+	if err := pool.QueryRow(ctx, `
+		SELECT email_verified_at IS NOT NULL FROM users WHERE id = $1
+	`, linkUserID).Scan(&emailVerified); err != nil || !emailVerified {
+		t.Fatalf("link verification state = %t, err=%v", emailVerified, err)
+	}
+}
+
+func openIntegrationTestDatabase(t *testing.T) (context.Context, *pgxpool.Pool) {
+	t.Helper()
+	databaseURL := os.Getenv("SWEETLIFE_TEST_DATABASE_URL")
+	remoteTestURL := os.Getenv("TEST_DATABASE_URL")
+	if databaseURL == "" {
+		databaseURL = remoteTestURL
+	}
+	if databaseURL == "" {
+		t.Skip("set SWEETLIFE_TEST_DATABASE_URL to an isolated local database")
+	}
+	parsed, err := url.Parse(databaseURL)
+	if err != nil {
+		t.Fatal("integration test database URL is invalid")
+	}
+	remoteOptIn := os.Getenv("SWEETLIFE_ALLOW_REMOTE_TEST_DATABASE") == "true" &&
+		remoteTestURL != "" && databaseURL == remoteTestURL
+	localTestDatabase := isLoopbackHost(parsed.Hostname()) && strings.HasSuffix(parsed.Path, "_test")
+	if !localTestDatabase && !remoteOptIn {
+		t.Fatal("integration tests require a loopback *_test database or explicit remote test database opt-in")
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	t.Cleanup(cancel)
+	pool, err := pgxpool.New(ctx, databaseURL)
+	if err != nil {
+		t.Fatal("connect to isolated PostgreSQL test database")
+	}
+	t.Cleanup(pool.Close)
+	if _, err := db.ApplyMigrations(ctx, pool); err != nil {
+		t.Fatalf("apply schema to isolated PostgreSQL test database: %v", err)
+	}
+	return ctx, pool
 }
 
 func createPendingAuthChallenge(

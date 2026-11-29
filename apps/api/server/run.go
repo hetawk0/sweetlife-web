@@ -83,6 +83,9 @@ func Run() error {
 		if err != nil {
 			return err
 		}
+		if emailClient != nil && payloadCipher != nil {
+			repository.SetMFAEmailPayloadCipher(payloadCipher)
+		}
 		sessions, err := identity.NewSessionManager(repository)
 		if err != nil {
 			return err

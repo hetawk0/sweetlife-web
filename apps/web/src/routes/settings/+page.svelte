@@ -12,6 +12,7 @@
 	interface ProfileSession {
 		fullName: string;
 		email: string;
+		emailVerified: boolean;
 		platformRole: string;
 		memberships: Membership[];
 	}
@@ -20,6 +21,8 @@
 	let fullName = $state('');
 	let newEmail = $state('');
 	let emailCurrentPassword = $state('');
+	let verificationCurrentPassword = $state('');
+	let verificationCode = $state('');
 	let currentPassword = $state('');
 	let newPassword = $state('');
 	let confirmPassword = $state('');
@@ -31,8 +34,12 @@
 	let passwordNotice = $state('');
 	let emailError = $state('');
 	let emailNotice = $state('');
+	let emailVerificationError = $state('');
+	let emailVerificationNotice = $state('');
 	let savingProfile = $state(false);
 	let requestingEmailChange = $state(false);
+	let requestingEmailVerification = $state(false);
+	let verifyingEmailCode = $state(false);
 	let changingPassword = $state(false);
 
 	onMount(() => {
@@ -156,6 +163,59 @@
 		}
 	}
 
+	async function requestEmailVerification() {
+		emailVerificationError = '';
+		emailVerificationNotice = '';
+		if (!verificationCurrentPassword) {
+			emailVerificationError = 'Enter your current password to verify this email address.';
+			return;
+		}
+		requestingEmailVerification = true;
+		try {
+			const response = await authFetch('/email-verifications', {
+				method: 'POST',
+				body: JSON.stringify({ currentPassword: verificationCurrentPassword })
+			});
+			if (!response.ok) {
+				emailVerificationError = await problemDetail(response);
+				return;
+			}
+			verificationCurrentPassword = '';
+			emailVerificationNotice = 'A verification email has been queued. Check your inbox and spam folder.';
+		} catch {
+			emailVerificationError = 'The verification message could not be sent. Check your connection and try again.';
+		} finally {
+			requestingEmailVerification = false;
+		}
+	}
+
+	async function verifyEmailCode() {
+		emailVerificationError = '';
+		emailVerificationNotice = '';
+		if (!/^\d{6}$/.test(verificationCode)) {
+			emailVerificationError = 'Enter the six-digit code from the verification email.';
+			return;
+		}
+		verifyingEmailCode = true;
+		try {
+			const response = await authFetch('/email-verifications/code', {
+				method: 'POST',
+				body: JSON.stringify({ code: verificationCode })
+			});
+			if (!response.ok) {
+				emailVerificationError = await problemDetail(response);
+				return;
+			}
+			if (session) session = { ...session, emailVerified: true };
+			verificationCode = '';
+			emailVerificationNotice = 'Your email address is verified. Email sign-in backup is now available.';
+		} catch {
+			emailVerificationError = 'The code could not be verified. Check your connection and try again.';
+		} finally {
+			verifyingEmailCode = false;
+		}
+	}
+
 	function isProfileSessionResponse(value: unknown): value is { session: ProfileSession } {
 		if (typeof value !== 'object' || value === null || !('session' in value)) return false;
 		const candidate = value.session;
@@ -166,6 +226,8 @@
 			typeof candidate.fullName === 'string' &&
 			'email' in candidate &&
 			typeof candidate.email === 'string' &&
+			'emailVerified' in candidate &&
+			typeof candidate.emailVerified === 'boolean' &&
 			'platformRole' in candidate &&
 			typeof candidate.platformRole === 'string' &&
 			'memberships' in candidate &&
@@ -265,6 +327,9 @@
 						<p class="m-0 break-all rounded-lg border border-border-input bg-surface-tint px-3 py-3 text-text-muted">
 							{session.email || 'No email address is connected to this account.'}
 						</p>
+						<p class="m-0 text-xs text-text-muted">
+							{session.emailVerified ? 'Verified' : 'Not verified'}
+						</p>
 					</div>
 					<div>
 						<button
@@ -277,6 +342,90 @@
 					</div>
 				</form>
 			</section>
+
+			{#if !session.emailVerified}
+				<section class="mb-6 rounded-2xl border border-border bg-surface p-5 shadow-sm sm:p-7">
+					<h2 class="mb-1 text-lg font-bold">Verify your current email</h2>
+					<p class="mb-5 text-sm leading-6 text-text-muted">
+						Confirm that you can access this address. We’ll send both a one-time link and a six-digit code.
+						Verification enables email as a backup sign-in method for Super Admin accounts.
+					</p>
+					{#if emailVerificationError}
+						<p class="mb-4 rounded-lg border border-danger/30 bg-danger-bg p-3 text-sm text-danger" role="alert">
+							{emailVerificationError}
+						</p>
+					{/if}
+					{#if emailVerificationNotice}
+						<p class="mb-4 rounded-lg border border-success/30 bg-success-bg p-3 text-sm text-success" role="status">
+							{emailVerificationNotice}
+						</p>
+					{/if}
+					<form
+						class="mb-5 grid gap-4"
+						onsubmit={(event) => {
+							event.preventDefault();
+							void requestEmailVerification();
+						}}
+					>
+						<label class="grid gap-1.5 text-sm font-semibold" for="verification-current-password">
+							Current password
+							<input
+								id="verification-current-password"
+								bind:value={verificationCurrentPassword}
+								type="password"
+								autocomplete="current-password"
+								maxlength="128"
+								required
+								class="min-h-11 rounded-lg border border-border-input bg-bg px-3 font-normal text-text outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
+							/>
+						</label>
+						<div>
+							<button
+								type="submit"
+								disabled={requestingEmailVerification}
+								class="min-h-10 rounded-lg bg-primary px-4 font-semibold text-on-primary hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-60"
+							>
+								{requestingEmailVerification ? 'Sending…' : 'Send verification link and code'}
+							</button>
+						</div>
+					</form>
+					<p class="mb-5 text-xs leading-5 text-text-muted">
+						If you use Google sign-in and have not set a password, use the
+						<a href="/reset-password" class="font-semibold text-primary underline">password reset</a>
+						to create one first.
+					</p>
+					<form
+						class="grid gap-4"
+						onsubmit={(event) => {
+							event.preventDefault();
+							void verifyEmailCode();
+						}}
+					>
+						<label class="grid gap-1.5 text-sm font-semibold" for="email-verification-code">
+							Verification code
+							<input
+								id="email-verification-code"
+								bind:value={verificationCode}
+								inputmode="numeric"
+								autocomplete="one-time-code"
+								pattern="[0-9]{6}"
+								maxlength="6"
+								required
+								class="min-h-11 rounded-lg border border-border-input bg-bg px-3 font-normal tracking-[0.3em] text-text outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
+							/>
+						</label>
+						<div>
+							<button
+								type="submit"
+								disabled={verifyingEmailCode}
+								class="min-h-10 rounded-lg border border-border-input bg-surface px-4 font-semibold text-text hover:bg-surface-tint disabled:cursor-not-allowed disabled:opacity-60"
+							>
+								{verifyingEmailCode ? 'Verifying…' : 'Verify with code'}
+							</button>
+						</div>
+					</form>
+				</section>
+			{/if}
 
 			<section class="mb-6 rounded-2xl border border-border bg-surface p-5 shadow-sm sm:p-7">
 				<h2 class="mb-1 text-lg font-bold">Change email address</h2>

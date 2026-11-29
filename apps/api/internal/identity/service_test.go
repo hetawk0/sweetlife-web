@@ -1,6 +1,7 @@
 package identity
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"testing"
@@ -21,6 +22,12 @@ type fakeAuthenticatorStore struct {
 	rateAllowed     bool
 	challenge       Challenge
 	createdPurpose  ChallengePurpose
+	mfaEmailOptions MFAEmailOptions
+	mfaEmailCode    string
+	mfaEmailHash    []byte
+	mfaEmailQueued  int
+	mfaEmailUsed    bool
+	challengeTries  int
 	err             error
 }
 
@@ -113,7 +120,46 @@ func (store *fakeAuthenticatorStore) FindChallenge(context.Context, []byte) (Cha
 	return store.challenge, store.err
 }
 
+func (store *fakeAuthenticatorStore) GetMFAEmailOptions(context.Context, []byte) (MFAEmailOptions, error) {
+	return store.mfaEmailOptions, store.err
+}
+
+func (store *fakeAuthenticatorStore) QueueMFAEmailCode(
+	_ context.Context,
+	_ []byte,
+	codeHash []byte,
+	code string,
+) (bool, error) {
+	if store.err != nil {
+		return false, store.err
+	}
+	if store.mfaEmailOptions.Requested {
+		return false, nil
+	}
+	store.mfaEmailCode = code
+	store.mfaEmailHash = append([]byte(nil), codeHash...)
+	store.mfaEmailQueued++
+	store.mfaEmailOptions.Requested = true
+	return true, nil
+}
+
+func (store *fakeAuthenticatorStore) ConsumeMFAEmailCode(
+	_ context.Context,
+	_ []byte,
+	codeHash []byte,
+) (bool, error) {
+	if store.err != nil {
+		return false, store.err
+	}
+	if store.mfaEmailUsed || !store.mfaEmailOptions.Requested || !bytes.Equal(store.mfaEmailHash, codeHash) {
+		return false, nil
+	}
+	store.mfaEmailUsed = true
+	return true, nil
+}
+
 func (store *fakeAuthenticatorStore) IncrementChallengeAttempts(context.Context, []byte) error {
+	store.challengeTries++
 	return store.err
 }
 
@@ -131,6 +177,99 @@ func (store *fakeAuthenticatorStore) EnableMFA(context.Context, string, []byte, 
 
 func (store *fakeAuthenticatorStore) ConsumeRecoveryCode(context.Context, string, []byte) (bool, error) {
 	return false, store.err
+}
+
+func TestSuperAdminCanRequestAndUseOneTimeEmailMFACode(t *testing.T) {
+	t.Parallel()
+
+	mfaKey := []byte("01234567890123456789012345678901")
+	secret, err := auth.NewTOTPSecret()
+	if err != nil {
+		t.Fatalf("create TOTP secret: %v", err)
+	}
+	encryptedSecret, err := auth.EncryptTOTPSecret(mfaKey, secret)
+	if err != nil {
+		t.Fatalf("encrypt TOTP secret: %v", err)
+	}
+	store := &fakeAuthenticatorStore{
+		challenge: Challenge{
+			UserID: "super-admin-1", Purpose: ChallengeMFAlogin, TOTPSecretEnc: encryptedSecret,
+		},
+		mfaEmailOptions: MFAEmailOptions{Available: true},
+	}
+	sessionStore := &fakeSessionStore{session: Session{ID: "session-1", UserID: "super-admin-1"}}
+	sessions, err := NewSessionManager(sessionStore)
+	if err != nil {
+		t.Fatalf("create session manager: %v", err)
+	}
+	service, err := NewAuthService(store, sessions, mfaKey, make([]byte, 32))
+	if err != nil {
+		t.Fatalf("create auth service: %v", err)
+	}
+	challengeToken, _, err := auth.NewOpaqueToken()
+	if err != nil {
+		t.Fatalf("create login challenge: %v", err)
+	}
+
+	options, err := service.RequestMFAEmailCode(context.Background(), challengeToken)
+	if err != nil {
+		t.Fatalf("request email backup code: %v", err)
+	}
+	if !options.Available || !options.Requested || !isEmailMFAOTP(store.mfaEmailCode) {
+		t.Fatalf("email backup code was not requested correctly: options=%#v", options)
+	}
+	if _, err := service.RequestMFAEmailCode(context.Background(), challengeToken); err != nil {
+		t.Fatalf("repeat email code request: %v", err)
+	}
+	if store.mfaEmailQueued != 1 {
+		t.Fatalf("email code queued %d times, want exactly once", store.mfaEmailQueued)
+	}
+
+	wrongCode := "000000"
+	if wrongCode == store.mfaEmailCode {
+		wrongCode = "000001"
+	}
+	if _, err := service.VerifyMFAEmailCode(
+		context.Background(), challengeToken, wrongCode, "Web browser", "test-agent",
+	); !errors.Is(err, ErrInvalidMFA) {
+		t.Fatalf("invalid email code returned %v, want invalid MFA", err)
+	}
+	if store.challengeTries != 1 {
+		t.Fatalf("invalid email code attempts = %d, want 1", store.challengeTries)
+	}
+
+	credentials, err := service.VerifyMFAEmailCode(
+		context.Background(), challengeToken, store.mfaEmailCode, "Web browser", "test-agent",
+	)
+	if err != nil || credentials.Session.ID != "session-1" {
+		t.Fatalf("valid email backup code did not create a session: session=%#v err=%v", credentials.Session, err)
+	}
+	if _, err := service.VerifyMFAEmailCode(
+		context.Background(), challengeToken, store.mfaEmailCode, "Web browser", "test-agent",
+	); !errors.Is(err, ErrInvalidMFA) {
+		t.Fatalf("reused email backup code returned %v, want invalid MFA", err)
+	}
+}
+
+func TestMFAEmailBackupIsUnavailableWhenNotEnabledForChallenge(t *testing.T) {
+	t.Parallel()
+
+	store := &fakeAuthenticatorStore{}
+	sessions, _ := NewSessionManager(&fakeSessionStore{})
+	service, err := NewAuthService(store, sessions, make([]byte, 32), make([]byte, 32))
+	if err != nil {
+		t.Fatalf("create auth service: %v", err)
+	}
+	challengeToken, _, err := auth.NewOpaqueToken()
+	if err != nil {
+		t.Fatalf("create login challenge: %v", err)
+	}
+	if _, err := service.RequestMFAEmailCode(context.Background(), challengeToken); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("request for unavailable email backup returned %v, want forbidden", err)
+	}
+	if store.mfaEmailQueued != 0 {
+		t.Fatalf("queued email codes for an unavailable challenge: %d", store.mfaEmailQueued)
+	}
 }
 
 func TestLoginRequiresMFAWhenPolicyRequiresIt(t *testing.T) {

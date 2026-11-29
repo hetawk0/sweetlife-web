@@ -242,6 +242,87 @@ paths:
         "400": { $ref: "#/components/responses/Problem" }
         "429": { $ref: "#/components/responses/Problem" }
         "503": { $ref: "#/components/responses/Problem" }
+  /api/v1/auth/email-verifications:
+    post:
+      operationId: requestCurrentEmailVerification
+      summary: Send a one-time link and code to the current unverified email
+      tags: [Identity]
+      security: [{ accessCookie: [] }]
+      parameters:
+        - $ref: "#/components/parameters/Origin"
+        - $ref: "#/components/parameters/CSRF"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [currentPassword]
+              properties:
+                currentPassword: { type: string, minLength: 1, maxLength: 128 }
+      responses:
+        "202":
+          description: A verification link and code were queued for the current email.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [message]
+                properties:
+                  message: { type: string }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+  /api/v1/auth/email-verifications/code:
+    post:
+      operationId: verifyCurrentEmailCode
+      summary: Verify the current email using its one-time six-digit code
+      tags: [Identity]
+      security: [{ accessCookie: [] }]
+      parameters:
+        - $ref: "#/components/parameters/Origin"
+        - $ref: "#/components/parameters/CSRF"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [code]
+              properties:
+                code: { type: string, pattern: "^[0-9]{6}$" }
+      responses:
+        "204": { description: The current email address was verified with the code. }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+  /api/v1/auth/email-verifications/verify:
+    post:
+      operationId: verifyCurrentEmailLink
+      summary: Verify the current email using its single-use link token
+      tags: [Identity]
+      parameters:
+        - $ref: "#/components/parameters/Origin"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [token]
+              properties:
+                token: { type: string, minLength: 1, maxLength: 256 }
+      responses:
+        "204": { description: The current email address was verified with the link. }
+        "400": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
   /api/v1/auth/sessions/{sessionID}:
     delete:
       operationId: revokeSession
@@ -339,6 +420,72 @@ paths:
                   recoveryCodes:
                     type: array
                     items: { type: string }
+        "401": { $ref: "#/components/responses/Problem" }
+  /api/v1/auth/mfa/options:
+    get:
+      operationId: getMfaChallengeOptions
+      summary: Get available verification methods for the current MFA challenge
+      tags: [Identity]
+      responses:
+        "200":
+          description: Available methods for the short-lived MFA challenge.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [emailCodeAvailable, emailCodeRequested]
+                properties:
+                  emailCodeAvailable: { type: boolean }
+                  emailCodeRequested: { type: boolean }
+        "401": { $ref: "#/components/responses/Problem" }
+  /api/v1/auth/mfa/email-codes:
+    post:
+      operationId: requestMfaEmailCode
+      summary: Request a one-time email backup code for a Super Admin login
+      tags: [Identity]
+      parameters:
+        - $ref: "#/components/parameters/Origin"
+      responses:
+        "202":
+          description: The request was accepted; a code is sent only to an eligible verified Super Admin email.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [emailCodeAvailable, emailCodeRequested]
+                properties:
+                  emailCodeAvailable: { type: boolean }
+                  emailCodeRequested: { type: boolean }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+  /api/v1/auth/mfa/email-codes/verify:
+    post:
+      operationId: verifyMfaEmailCode
+      summary: Complete a Super Admin login challenge with its email backup code
+      tags: [Identity]
+      parameters:
+        - $ref: "#/components/parameters/Origin"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              properties:
+                code: { type: string, pattern: "^[0-9]{6}$" }
+                deviceName: { type: string, maxLength: 120 }
+      responses:
+        "201":
+          description: Email backup code verified; session cookies set.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [session]
+                properties:
+                  session: { $ref: "#/components/schemas/Session" }
         "401": { $ref: "#/components/responses/Problem" }
   /api/v1/auth/mfa/challenges:
     post:
@@ -708,12 +855,13 @@ components:
   schemas:
     Session:
       type: object
-      required: [id, userId, fullName, email, platformRole, memberships, deviceName, createdAt, lastSeenAt, accessExpiresAt, expiresAt]
+      required: [id, userId, fullName, email, emailVerified, platformRole, memberships, deviceName, createdAt, lastSeenAt, accessExpiresAt, expiresAt]
       properties:
         id: { type: string, format: uuid }
         userId: { type: string, format: uuid }
         fullName: { type: string }
         email: { type: string, format: email }
+        emailVerified: { type: boolean }
         platformRole: { type: string, enum: [user, super_admin] }
         memberships:
           type: array

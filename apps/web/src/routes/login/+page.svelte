@@ -8,6 +8,9 @@
 	let password = $state('');
 	let passwordVisible = $state(false);
 	let code = $state('');
+	let emailCodeAvailable = $state(false);
+	let emailCodeRequested = $state(false);
+	let useEmailCode = $state(false);
 	let enrollment = $state<{ secret: string; provisioningUri: string } | null>(null);
 	let recoveryCodes = $state<string[]>([]);
 	let invitationToken = $state('');
@@ -33,6 +36,7 @@
 			error = 'Google sign-in could not be completed. Please try again.';
 		}
 		if (step === 'enroll_mfa') void beginEnrollment();
+		if (step === 'verify_mfa') void loadMFAOptions();
 	});
 
 	async function beginEnrollment() {
@@ -45,6 +49,46 @@
 			enrollment = await response.json();
 		} catch {
 			error = 'Could not load multi-factor enrollment. Check your connection and try again.';
+		}
+	}
+
+	async function loadMFAOptions() {
+		try {
+			const response = await authFetch('/mfa/options');
+			if (!response.ok) {
+				error = await problemDetail(response);
+				return;
+			}
+			const options: { emailCodeAvailable: boolean; emailCodeRequested: boolean } =
+				await response.json();
+			emailCodeAvailable = options.emailCodeAvailable;
+			emailCodeRequested = options.emailCodeRequested;
+			useEmailCode = options.emailCodeRequested;
+		} catch {
+			error = 'Could not load sign-in security options. Check your connection and try again.';
+		}
+	}
+
+	async function requestMFAEmailCode() {
+		busy = true;
+		error = '';
+		successMessage = '';
+		try {
+			const response = await authFetch('/mfa/email-codes', { method: 'POST' });
+			if (!response.ok) {
+				error = await problemDetail(response);
+				return;
+			}
+			const options: { emailCodeAvailable: boolean; emailCodeRequested: boolean } =
+				await response.json();
+			emailCodeAvailable = options.emailCodeAvailable;
+			emailCodeRequested = options.emailCodeRequested;
+			useEmailCode = true;
+			successMessage = 'Email code request submitted. Check your verified email and spam folder.';
+		} catch {
+			error = 'Could not request an email code. Check your connection and try again.';
+		} finally {
+			busy = false;
 		}
 	}
 
@@ -94,7 +138,11 @@
 		try {
 			const enrollmentStep = step === 'enroll_mfa';
 			const response = await authFetch(
-				enrollmentStep ? '/mfa/enrollments/confirm' : '/mfa/challenges',
+				enrollmentStep
+					? '/mfa/enrollments/confirm'
+					: useEmailCode
+						? '/mfa/email-codes/verify'
+						: '/mfa/challenges',
 				{
 					method: 'POST',
 					body: JSON.stringify({ code, deviceName: 'Web browser' })
@@ -183,7 +231,9 @@
 				{step === 'enroll_mfa'
 					? 'Scan the setup link with an authenticator app, then enter its six-digit code.'
 					: step === 'verify_mfa'
-						? 'Enter a code from your authenticator app or one unused recovery code.'
+							? useEmailCode
+								? 'Enter the one-time code sent to your verified email address.'
+								: 'Enter a code from your authenticator app or one unused recovery code.'
 						: step === 'recovery_codes'
 							? 'These codes are shown once. Store them somewhere private and secure.'
 							: 'Sign in with your account details to continue to your workspace.'}
@@ -219,13 +269,13 @@
 				{/if}
 				<form class="grid gap-4" onsubmit={submitMfa}>
 					<label class="grid gap-1.5 text-sm font-semibold" for="mfa-code">
-						Authentication code
+						{useEmailCode ? 'Email verification code' : 'Authentication code'}
 						<input
 							id="mfa-code"
 							bind:value={code}
 							autocomplete="one-time-code"
-							inputmode="numeric"
-							pattern={'[A-Za-z0-9-]{6,32}'}
+							inputmode={useEmailCode ? 'numeric' : 'text'}
+							pattern={useEmailCode ? '[0-9]{6}' : '[A-Za-z0-9-]{6,32}'}
 							required
 							class="min-h-12 rounded-lg border border-border-input bg-surface px-3 font-normal outline-none focus:border-focus-ring focus:ring-2 focus:ring-focus-ring/20"
 						/>
@@ -234,6 +284,32 @@
 						{busy ? 'Please wait…' : step === 'enroll_mfa' ? 'Enable and continue' : 'Verify and sign in'}
 					</button>
 				</form>
+				{#if step === 'verify_mfa' && emailCodeAvailable}
+					{#if emailCodeRequested}
+						<button
+							type="button"
+							disabled={busy}
+							onclick={() => {
+								useEmailCode = !useEmailCode;
+								code = '';
+							}}
+							class="mt-3 min-h-12 w-full rounded-lg border border-border bg-surface px-4 text-sm font-semibold text-primary hover:bg-surface-tint disabled:opacity-60"
+						>
+							{useEmailCode
+								? 'Use authenticator or recovery code instead'
+								: 'Use the email backup code'}
+						</button>
+					{:else}
+						<button
+							type="button"
+							disabled={busy}
+							onclick={() => void requestMFAEmailCode()}
+							class="mt-3 min-h-12 w-full rounded-lg border border-border bg-surface px-4 text-sm font-semibold text-primary hover:bg-surface-tint disabled:opacity-60"
+						>
+							Send a backup code to my email
+						</button>
+					{/if}
+				{/if}
 			{:else}
 				<form class="grid gap-4" onsubmit={submitLogin}>
 					<label class="grid gap-1.5 text-sm font-semibold" for="identifier">
@@ -313,7 +389,7 @@
 					type="button"
 					disabled={busy}
 					onclick={() => void beginGoogleSignIn()}
-					class="flex min-h-12 items-center justify-center rounded-lg border border-border bg-surface px-4 text-sm font-semibold hover:bg-surface-tint disabled:opacity-60"
+					class="flex min-h-12 w-full items-center justify-center rounded-lg border border-border bg-surface px-4 text-base font-semibold hover:bg-surface-tint disabled:opacity-60"
 				>
 					Continue with Google
 				</button>

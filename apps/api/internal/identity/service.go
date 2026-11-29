@@ -8,6 +8,7 @@ import (
 	"encoding/base32"
 	"errors"
 	"fmt"
+	"math/big"
 	"net"
 	"net/url"
 	"strings"
@@ -30,6 +31,9 @@ type AuthenticatorStore interface {
 	RequiresMFA(context.Context, string) (bool, error)
 	CreateChallenge(context.Context, string, ChallengePurpose, []byte, time.Time) error
 	FindChallenge(context.Context, []byte) (Challenge, error)
+	GetMFAEmailOptions(context.Context, []byte) (MFAEmailOptions, error)
+	QueueMFAEmailCode(context.Context, []byte, []byte, string) (bool, error)
+	ConsumeMFAEmailCode(context.Context, []byte, []byte) (bool, error)
 	IncrementChallengeAttempts(context.Context, []byte) error
 	ConsumeChallenge(context.Context, []byte) error
 	SavePendingTOTP(context.Context, string, []byte) error
@@ -281,11 +285,32 @@ func (service *AuthService) rateLimitBuckets(scope, identifier, remoteAddr strin
 }
 
 func (service *AuthService) AllowRecoveryAttempt(ctx context.Context, identifier, clientAddress string) (bool, error) {
+	return service.allowAccountSecurityAttempt(ctx, "password_reset", identifier, clientAddress)
+}
+
+func (service *AuthService) AllowReauthenticationAttempt(
+	ctx context.Context,
+	identifier, clientAddress string,
+) (bool, error) {
+	return service.allowAccountSecurityAttempt(ctx, "account_reauthentication", identifier, clientAddress)
+}
+
+func (service *AuthService) AllowEmailVerificationAttempt(
+	ctx context.Context,
+	identifier, clientAddress string,
+) (bool, error) {
+	return service.allowAccountSecurityAttempt(ctx, "email_verification", identifier, clientAddress)
+}
+
+func (service *AuthService) allowAccountSecurityAttempt(
+	ctx context.Context,
+	scope, identifier, clientAddress string,
+) (bool, error) {
 	if len(service.rateLimitKey) != 32 {
 		return false, ErrRateLimitUnavailable
 	}
 	return service.store.AllowLoginAttempt(
-		ctx, service.rateLimitBuckets("password_reset", identifier, clientAddress), time.Hour, 5, time.Hour,
+		ctx, service.rateLimitBuckets(scope, identifier, clientAddress), time.Hour, 5, time.Hour,
 	)
 }
 
@@ -432,6 +457,95 @@ func (service *AuthService) VerifyMFA(
 	return service.sessions.Create(ctx, challenge.UserID, deviceName, userAgent, true)
 }
 
+func (service *AuthService) VerifyMFAEmailCode(
+	ctx context.Context,
+	challengeToken, code, deviceName, userAgent string,
+) (SessionCredentials, error) {
+	challengeHash, err := auth.HashOpaqueToken(challengeToken)
+	if err != nil {
+		return SessionCredentials{}, ErrUnauthenticated
+	}
+	challenge, err := service.store.FindChallenge(ctx, challengeHash[:])
+	if err != nil {
+		return SessionCredentials{}, err
+	}
+	if challenge.Purpose != ChallengeMFAlogin || len(challenge.TOTPSecretEnc) == 0 {
+		return SessionCredentials{}, ErrForbidden
+	}
+	if !isEmailMFAOTP(code) {
+		if err := service.store.IncrementChallengeAttempts(ctx, challengeHash[:]); err != nil {
+			return SessionCredentials{}, err
+		}
+		return SessionCredentials{}, ErrInvalidMFA
+	}
+	codeHash := service.hashMFAEmailCode(challengeHash[:], code)
+	valid, err := service.store.ConsumeMFAEmailCode(ctx, challengeHash[:], codeHash)
+	if err != nil {
+		return SessionCredentials{}, err
+	}
+	if !valid {
+		if err := service.store.IncrementChallengeAttempts(ctx, challengeHash[:]); err != nil {
+			return SessionCredentials{}, err
+		}
+		return SessionCredentials{}, ErrInvalidMFA
+	}
+	return service.sessions.Create(ctx, challenge.UserID, deviceName, userAgent, true)
+}
+
+func (service *AuthService) MFAEmailOptions(ctx context.Context, challengeToken string) (MFAEmailOptions, error) {
+	challengeHash, err := auth.HashOpaqueToken(challengeToken)
+	if err != nil {
+		return MFAEmailOptions{}, ErrUnauthenticated
+	}
+	return service.store.GetMFAEmailOptions(ctx, challengeHash[:])
+}
+
+func (service *AuthService) RequestMFAEmailCode(ctx context.Context, challengeToken string) (MFAEmailOptions, error) {
+	challengeHash, err := auth.HashOpaqueToken(challengeToken)
+	if err != nil {
+		return MFAEmailOptions{}, ErrUnauthenticated
+	}
+	options, err := service.store.GetMFAEmailOptions(ctx, challengeHash[:])
+	if err != nil {
+		return MFAEmailOptions{}, err
+	}
+	if !options.Available {
+		return MFAEmailOptions{}, ErrForbidden
+	}
+	if options.Requested {
+		return options, nil
+	}
+
+	code, err := newSixDigitCode()
+	if err != nil {
+		return MFAEmailOptions{}, err
+	}
+	codeHash := service.hashMFAEmailCode(challengeHash[:], code)
+	if _, err := service.store.QueueMFAEmailCode(ctx, challengeHash[:], codeHash, code); err != nil {
+		return MFAEmailOptions{}, err
+	}
+	return service.store.GetMFAEmailOptions(ctx, challengeHash[:])
+}
+
+func (service *AuthService) hashMFAEmailCode(challengeHash []byte, code string) []byte {
+	return hashOneTimeCode(service.mfaKey, "sweetlife/mfa/email-code/v1", challengeHash, code)
+}
+
+func (service *AuthService) hashEmailVerificationCode(challengeHash []byte, code string) []byte {
+	return hashOneTimeCode(
+		service.mfaKey, "sweetlife/email/verification-code/v1", challengeHash, code,
+	)
+}
+
+func hashOneTimeCode(key []byte, purpose string, challengeHash []byte, code string) []byte {
+	mac := hmac.New(sha256.New, key)
+	_, _ = mac.Write([]byte(purpose + "\x00"))
+	_, _ = mac.Write(challengeHash)
+	_, _ = mac.Write([]byte{0})
+	_, _ = mac.Write([]byte(code))
+	return mac.Sum(nil)
+}
+
 func (service *AuthService) createChallenge(
 	ctx context.Context,
 	userID string,
@@ -447,6 +561,26 @@ func (service *AuthService) createChallenge(
 		return "", err
 	}
 	return token, nil
+}
+
+func newSixDigitCode() (string, error) {
+	value, err := rand.Int(rand.Reader, big.NewInt(1_000_000))
+	if err != nil {
+		return "", fmt.Errorf("generate MFA email code: %w", err)
+	}
+	return fmt.Sprintf("%06d", value.Int64()), nil
+}
+
+func isEmailMFAOTP(code string) bool {
+	if len(code) != 6 {
+		return false
+	}
+	for _, digit := range code {
+		if digit < '0' || digit > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 func newRecoveryCodes() ([]string, [][]byte, error) {

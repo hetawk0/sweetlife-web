@@ -47,6 +47,8 @@ The product is designed as a **multi-company platform** from the start, matching
 
 **Cargo and public-company context supplied by the owner (2026-11-29):** Sweet Life Cargo offers sea and air shipping from China to Liberia and Ghana; the owner lists locations in China, Monrovia and Accra. The owner's marketing copy mentions affordable rates, careful handling, reliable delivery, tracking and customer support. These are not verified service-level commitments or application capabilities. Confirm locations, contact details, route availability, schedules, prices and tracking milestones with the owner before publishing operational promises. Treat the supplied Facebook artwork as a read-only reference; do not infer phone numbers from it.
 
+**Public contact details confirmed by the owner for the website:** `ekd@ekddigital.com`; phone and WhatsApp `+8618506832159`; Jacob Town, Paynesville, Montserrado County, Liberia. Office hours and service-level commitments have not been provided.
+
 **MVP scope confirmed by the owner (2026-11-29):** prioritize bookkeeping and day-to-day operations for Sweet Life Mineral Water. Keep the Group and Cargo in brief informational context only; do not expand the MVP into broad group administration or cargo operations. Cargo remains a separately scoped later phase.
 
 ### 1.2 What we learned from existing bookkeeping apps
@@ -755,7 +757,8 @@ Routes are versioned under `/api/v1` and return JSON. Authentication/account rou
 | `GET /auth/session`, `GET /auth/sessions`, `DELETE /auth/sessions/{sessionID}` | Current session and device-session control | Implemented |
 | `PATCH /auth/profile`, `PUT /auth/password` | Update the current user's name and password; password changes reauthenticate, revoke other sessions and enqueue a security notice | Implemented |
 | `POST /auth/email-changes`, `POST /auth/email-changes/verify` | Reauthenticate, verify a one-time email-change link, notify the old address, and revoke sessions | Implemented when EKDSend and auth rate limiting are configured |
-| `POST /auth/mfa/enrollments`, `POST /auth/mfa/enrollments/confirm`, `POST /auth/mfa/challenges` | Required MFA enrollment and login challenges | Implemented |
+| `POST /auth/email-verifications`, `POST /auth/email-verifications/code`, `POST /auth/email-verifications/verify` | Verify the current email with a one-time link or six-digit code before using it as a Super Admin sign-in backup | Implemented when EKDSend and authentication keys are configured |
+| `POST /auth/mfa/enrollments`, `POST /auth/mfa/enrollments/confirm`, `GET /auth/mfa/options`, `POST /auth/mfa/email-codes`, `POST /auth/mfa/email-codes/verify`, `POST /auth/mfa/challenges` | Required Super Admin TOTP enrollment with recovery codes and a verified-email backup code for login | Implemented |
 | `GET/POST /auth/google`, `GET /auth/google_oauth2/callback` | Google OIDC sign-in and invitation-bound account creation | Implemented when Google credentials are configured |
 | `POST /auth/password-resets`, `POST /auth/password-resets/complete` | Request and complete a single-use email password reset | Implemented |
 | `GET /companies/{companyID}/members`, `PATCH /companies/{companyID}/members/{userID}` | Owner-only, company-scoped member listing, role changes and activation/deactivation; cursor-paginated and audited | Implemented |
@@ -1436,6 +1439,8 @@ Negative stock attempts, large or unusual expenses, stock adjustments, agent bal
 - Passwords use Argon2id with bounded verification parameters. Accept passphrases and spaces; require 15–128 Unicode code points without arbitrary composition rules; screen new passwords against a breached-password source that does not disclose the password to a third party.
 - Short-lived access tokens and rotating refresh tokens; persist only token hashes in PostgreSQL and store mobile tokens in the device keychain.
 - Two-factor authentication is optional for company users and required for Super Admin accounts (FR-AUT-02); encrypt TOTP secrets at rest using a server-held key.
+- Verify an existing account email only after the user reauthenticates and completes its single-use email link or six-digit code. Both methods share a 10-minute challenge; allow at most five failed code attempts, store only a keyed code hash, and deliver through the encrypted outbox.
+- Super Admin login may request one six-digit code by email as a backup to TOTP/recovery codes. Send only to the verified account email; store only a keyed code hash, encrypt the outbox payload, limit the code to the challenge lifetime and five failed email-code attempts, and never log the code. A new sign-in challenge is required to request another code.
 - Use server-only, independently generated 32-byte `MFA_ENCRYPTION_KEY` and `AUTH_RATE_LIMIT_KEY` values. They can be generated locally with `openssl rand -base64 32`; the application accepts padded or unpadded standard Base64. `MFA_ENCRYPTION_KEY` also derives a domain-separated AES-GCM key for action-link payloads in the email outbox, so keep it stable and backed up. Authentication fails closed when the rate-limit key is absent; privileged sign-in fails closed when the MFA encryption key is absent. Never expose these keys to browser or mobile bundles.
 - Configure Google OAuth with server-only `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`. The callback is `/api/v1/auth/google_oauth2/callback`; require state, PKCE, nonce and Google's verified-email claim. Existing accounts may link only to the same verified email; new Google accounts require a valid invitation. OAuth never changes roles.
 - New staff accounts are created from company invitations. Public sign-up cannot create a company, Owner, or SuperAdmin account.
@@ -1626,7 +1631,7 @@ Run in phase 0, roughly two weeks **(Estimate)**. Build a small Flutter app, a G
 25. **Host ownership:** which client-owned Go-compatible server or hosting account will run the single Go service, and who will hold administrative access?
 26. **Domain names:** which domain will be used for the dashboard and the API, and who holds the registrar account?
 27. **Cargo workflow:** how are quotes calculated (weight, volume, item type or fixed tariff), when is a consignment considered received in China, which sea/air milestones should be tracked, who handles customs and final delivery, and what proof is required?
-28. **Public contact details:** confirm the legal display name, office addresses, customer-service email, WhatsApp Business number and which claims (rates, delivery timing, tracking coverage) are approved for publication.
+28. **Public-company details:** confirm the legal display name and any service-level claims (rates, delivery timing, tracking coverage) before publication. Public email, phone/WhatsApp and Liberia location have been supplied by the owner.
 29. **Owner's network in China:** which city and mobile or broadband carrier does the owner use, and can he help test the dashboard in phase 0? What fallback is acceptable if access is slow?
 30. **Database and sync providers:** any preference or restriction on the database host (Supabase or Neon), the PowerSync plan, or where data is stored?
 31. **BibleStage deployment pattern:** confirm the Go service, embedded frontend, shared domain, Git provider and release workflow that Sweet Life should follow.

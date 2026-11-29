@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { LayoutProps } from './$types';
 	import logoUrl from '../../../../../packages/ui-tokens/assets/logo/SweetLife.webp';
+	import { companyContact } from '../../lib/config/company-contact';
 
 	let { children }: LayoutProps = $props();
 </script>
@@ -43,7 +44,15 @@
 
 	<footer class="border-t border-border bg-surface">
 		<div class="mx-auto flex max-w-7xl flex-col gap-4 px-5 py-7 text-sm text-text-muted sm:flex-row sm:items-center sm:justify-between sm:px-8">
-			<p class="m-0">Sweet Life Group of Company</p>
+			<div>
+				<p class="mb-1 font-semibold text-text">Sweet Life Group of Company</p>
+				<div class="flex flex-wrap gap-x-4 gap-y-1">
+					<a href={`mailto:${companyContact.email}`} class="hover:text-primary">{companyContact.email}</a>
+					<a href={companyContact.whatsappUrl} target="_blank" rel="noreferrer" class="hover:text-primary">
+						WhatsApp
+					</a>
+				</div>
+			</div>
 			<nav aria-label="Footer navigation" class="flex flex-wrap gap-4">
 				<a href="/about" class="hover:text-primary">About</a>
 				<a href="/services" class="hover:text-primary">Services</a>

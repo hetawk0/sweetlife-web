@@ -18,8 +18,10 @@ import (
 )
 
 var (
-	ErrEmailUnavailable = errors.New("transactional email is unavailable")
-	ErrInvalidAccount   = errors.New("account request is invalid")
+	ErrEmailUnavailable         = errors.New("transactional email is unavailable")
+	ErrEmailAlreadyVerified     = errors.New("account email is already verified")
+	ErrEmailVerificationInvalid = errors.New("email verification is invalid or expired")
+	ErrInvalidAccount           = errors.New("account request is invalid")
 )
 
 type AccountStore interface {
@@ -32,6 +34,10 @@ type AccountStore interface {
 	ChangePassword(context.Context, string, string, string, string, string, []byte, string) error
 	CreateEmailChange(context.Context, string, string, string, []byte, time.Time, []byte, string, []byte, string) error
 	CompleteEmailChange(context.Context, []byte) error
+	CreateEmailVerification(context.Context, string, string, []byte, []byte, time.Time, []byte, string) error
+	GetEmailVerificationChallenge(context.Context, string) ([]byte, error)
+	CompleteEmailVerification(context.Context, []byte) error
+	ConsumeEmailVerificationCode(context.Context, string, []byte, []byte) (bool, error)
 }
 
 type AccountService struct {

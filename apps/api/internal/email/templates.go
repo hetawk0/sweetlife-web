@@ -14,6 +14,7 @@ type TemplateData struct {
 	Company   string
 	Role      string
 	ActionURL string
+	Code      string
 	Event     string
 	Summary   string
 }
@@ -43,6 +44,15 @@ var messageTemplates = map[string]templatePair{
 			"Hello {{.Name}},\n\nWe received a request to reset your Sweet Life password.\n\nChoose a new password: {{.ActionURL}}\n\nIf you did not request this, you can ignore this message. The link expires soon.",
 		)),
 	},
+	"mfa_login_code": {
+		subject: "Your Sweet Life sign-in code",
+		html: htmltemplate.Must(htmltemplate.New("mfa-login-code-html").Parse(
+			`<p>Hello {{.Name}},</p><p>Use this one-time code to sign in to Sweet Life:</p><p style="font-size:24px;font-weight:bold;letter-spacing:0.2em">{{.Code}}</p><p>This code expires in 10 minutes and can be used once. If you did not request it, you can ignore this message.</p>`,
+		)),
+		text: texttemplate.Must(texttemplate.New("mfa-login-code-text").Parse(
+			"Hello {{.Name}},\n\nUse this one-time code to sign in to Sweet Life:\n\n{{.Code}}\n\nThis code expires in 10 minutes and can be used once. If you did not request it, you can ignore this message.",
+		)),
+	},
 	"email_change_verification": {
 		subject: "Verify your new Sweet Life email address",
 		html: htmltemplate.Must(htmltemplate.New("email-change-html").Parse(
@@ -50,6 +60,15 @@ var messageTemplates = map[string]templatePair{
 		)),
 		text: texttemplate.Must(texttemplate.New("email-change-text").Parse(
 			"Hello {{.Name}},\n\nWe received a request to change your Sweet Life account email.\n\nVerify this email address: {{.ActionURL}}\n\nYour current email remains in use until verification. This link expires soon. If you did not request this change, you can ignore this message and contact your company administrator.",
+		)),
+	},
+	"email_verification": {
+		subject: "Verify your Sweet Life email address",
+		html: htmltemplate.Must(htmltemplate.New("email-verification-html").Parse(
+			`<p>Hello {{.Name}},</p><p>Confirm that you can access this email address. Use either the link or the one-time code below:</p><p><a href="{{.ActionURL}}">Verify this email address</a></p><p style="font-size:24px;font-weight:bold;letter-spacing:0.2em">{{.Code}}</p><p>The link and code expire in 10 minutes. Using either one invalidates the other. If you did not request this, you can ignore this message.</p>`,
+		)),
+		text: texttemplate.Must(texttemplate.New("email-verification-text").Parse(
+			"Hello {{.Name}},\n\nConfirm that you can access this email address. Use either the link or the one-time code below:\n\nVerify this email address: {{.ActionURL}}\n\nCode: {{.Code}}\n\nThe link and code expire in 10 minutes. Using either one invalidates the other. If you did not request this, you can ignore this message.",
 		)),
 	},
 	"security_notice": {
