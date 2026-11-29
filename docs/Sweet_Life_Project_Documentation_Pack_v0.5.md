@@ -743,7 +743,7 @@ The cloud database is PostgreSQL only. The phone keeps a small embedded store pu
 
 ## 06. API Reference (draft)
 
-Routes are versioned under `/api/v1` and return JSON. Authentication/account routes below are implemented; the remaining company, business and accounting routes in this draft are planned and must not be presented as working features. Authentication uses short-lived access tokens and rotating refresh tokens in secure, HttpOnly cookies, plus a readable CSRF cookie/header for authenticated writes. Invitation and password-reset tokens are stored as hashes in auth tables; their email action payloads are encrypted in the transactional outbox with AES-GCM. Business write routes must use idempotency keys; cursor-based pagination, ISO 8601 UTC timestamps and integer minor-unit money remain API requirements.
+Routes are versioned under `/api/v1` and return JSON. Authentication/account routes and company member administration below are implemented; the remaining company, business and accounting routes in this draft are planned and must not be presented as working features. Authentication uses short-lived access tokens and rotating refresh tokens in secure, HttpOnly cookies scoped to `/api/v1`, plus a readable CSRF cookie/header for authenticated writes. Invitation and password-reset tokens are stored as hashes in auth tables; their email action payloads are encrypted in the transactional outbox with AES-GCM. Business write routes must use idempotency keys; cursor-based pagination, ISO 8601 UTC timestamps and integer minor-unit money remain API requirements.
 
 ### 6.1 Authentication and companies
 
@@ -756,10 +756,13 @@ Routes are versioned under `/api/v1` and return JSON. Authentication/account rou
 | `POST /auth/mfa/enrollments`, `POST /auth/mfa/enrollments/confirm`, `POST /auth/mfa/challenges` | Required MFA enrollment and login challenges | Implemented |
 | `GET/POST /auth/google`, `GET /auth/google_oauth2/callback` | Google OIDC sign-in and invitation-bound account creation | Implemented when Google credentials are configured |
 | `POST /auth/password-resets`, `POST /auth/password-resets/complete` | Request and complete a single-use email password reset | Implemented |
-| `POST /auth/companies/{companyID}/invitations`, `POST /auth/invitations/accept` | Owner-created company invitation and acceptance | Implemented |
+| `GET /companies/{companyID}/members`, `PATCH /companies/{companyID}/members/{userID}` | Owner-only, company-scoped member listing, role changes and activation/deactivation; cursor-paginated and audited | Implemented |
+| `GET/POST /companies/{companyID}/invitations`, `DELETE /companies/{companyID}/invitations/{invitationID}` | List pending invitations, send invitations and revoke them; cursor-paginated and audited | Implemented |
+| `POST /auth/invitations/accept` | Accept an invitation | Implemented |
+| `POST /auth/companies/{companyID}/invitations` | Legacy alias for the company invitation endpoint | Deprecated; retained for compatibility |
 | `GET /me` | Current user, companies, roles, permissions | Planned |
 | `GET/PUT /companies/{id}` | Company profile and settings | Planned |
-| `GET/POST/PATCH /users` | Manage users and role assignments | Planned |
+| `GET/POST/PATCH /users` | Manage platform users and role assignments | Planned |
 | `GET /devices`, `DELETE /devices/{id}` | Device list and remote sign-out | Superseded by session routes above |
 
 Google Cloud Console authorized redirect URIs must match exactly:

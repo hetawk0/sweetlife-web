@@ -8,6 +8,14 @@ export async function currentSessionResponse(): Promise<Response> {
 }
 
 export async function authFetch(path: string, init: RequestInit = {}): Promise<Response> {
+	return apiFetch(`/api/v1/auth${path}`, init);
+}
+
+export async function companyFetch(path: string, init: RequestInit = {}): Promise<Response> {
+	return apiFetch(`/api/v1${path}`, init);
+}
+
+async function apiFetch(path: string, init: RequestInit): Promise<Response> {
 	const headers = new Headers(init.headers);
 	const method = (init.method ?? 'GET').toUpperCase();
 
@@ -22,7 +30,7 @@ export async function authFetch(path: string, init: RequestInit = {}): Promise<R
 		if (csrfToken) headers.set('X-CSRF-Token', decodeURIComponent(csrfToken));
 	}
 
-	return fetch(`/api/v1/auth${path}`, {
+	return fetch(path, {
 		...init,
 		headers,
 		credentials: 'same-origin'

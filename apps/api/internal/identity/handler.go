@@ -26,7 +26,7 @@ const (
 	oauthVerifierCookie = "sl_google_verifier"
 	oauthNonceCookie    = "sl_google_nonce"
 	invitationCookie    = "sl_invitation"
-	cookiePath          = "/api/v1/auth"
+	cookiePath          = "/api/v1"
 	maxAuthBodyBytes    = 16 * 1024
 )
 
@@ -829,11 +829,16 @@ func (handler *HTTPHandler) writeError(w http.ResponseWriter, r *http.Request, e
 		httpapi.WriteProblem(w, r, http.StatusBadRequest, "Bad Request", "The link is invalid or has expired.")
 	case errors.Is(err, ErrInvalidAccount):
 		httpapi.WriteProblem(w, r, http.StatusBadRequest, "Bad Request", "The account details are invalid.")
+	case errors.Is(err, ErrInvalidMemberRequest):
+		httpapi.WriteProblem(w, r, http.StatusBadRequest, "Bad Request", "The company member request is invalid.")
 	case errors.Is(err, ErrPasswordReused):
 		httpapi.WriteProblem(w, r, http.StatusBadRequest, "Bad Request", "Choose a new password different from your current password.")
 	case errors.Is(err, ErrInvitationRequired):
 		httpapi.WriteProblem(w, r, http.StatusForbidden, "Forbidden", "A valid company invitation is required to create an account.")
-	case errors.Is(err, ErrAccountExists), errors.Is(err, ErrInvitationExists), errors.Is(err, ErrGoogleIdentityLinked):
+	case errors.Is(err, ErrLastCompanyOwner):
+		httpapi.WriteProblem(w, r, http.StatusConflict, "Conflict", "The company must retain at least one active owner.")
+	case errors.Is(err, ErrAccountExists), errors.Is(err, ErrInvitationExists),
+		errors.Is(err, ErrGoogleIdentityLinked):
 		httpapi.WriteProblem(w, r, http.StatusConflict, "Conflict", "The account or invitation conflicts with an existing record.")
 	default:
 		slog.Error("identity request failed", "request_id", r.Header.Get("X-Request-ID"), "error", err)

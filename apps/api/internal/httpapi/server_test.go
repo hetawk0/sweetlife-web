@@ -24,7 +24,7 @@ func testServer(database Database) http.Handler {
 	site := website.NewWithFS(fstest.MapFS{
 		"pages/index.html": &fstest.MapFile{Data: []byte("<html>Sweet Life</html>")},
 	})
-	return NewServer(database, site)
+	return NewServer(database, site, APIHandlers{})
 }
 
 func TestLivenessDoesNotRequireDatabase(t *testing.T) {
@@ -94,6 +94,18 @@ func TestAuthenticationIsUnavailableWithoutDatabase(t *testing.T) {
 	assertProblem(t, response, http.StatusServiceUnavailable)
 }
 
+func TestCompanyAdministrationIsUnavailableWithoutDatabase(t *testing.T) {
+	t.Parallel()
+
+	response := httptest.NewRecorder()
+	testServer(nil).ServeHTTP(
+		response,
+		httptest.NewRequest(http.MethodGet, "/api/v1/companies/8ce86e1e-1a81-4f4c-9a7a-f488fabffb5a/members", nil),
+	)
+
+	assertProblem(t, response, http.StatusServiceUnavailable)
+}
+
 func TestAuthenticationHandlerReceivesVersionedAuthPath(t *testing.T) {
 	t.Parallel()
 
@@ -107,9 +119,32 @@ func TestAuthenticationHandlerReceivesVersionedAuthPath(t *testing.T) {
 		"pages/index.html": &fstest.MapFile{Data: []byte("<html>Sweet Life</html>")},
 	})
 	response := httptest.NewRecorder()
-	NewServer(nil, site, authHandler).ServeHTTP(
+	NewServer(nil, site, APIHandlers{Auth: authHandler}).ServeHTTP(
 		response,
 		httptest.NewRequest(http.MethodPost, "/api/v1/auth/sessions", nil),
+	)
+
+	if response.Code != http.StatusNoContent {
+		t.Fatalf("expected status %d, got %d", http.StatusNoContent, response.Code)
+	}
+}
+
+func TestCompanyHandlerReceivesVersionedCompanyPath(t *testing.T) {
+	t.Parallel()
+
+	companyHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/companies/test/members" {
+			t.Errorf("company handler path = %q, want /api/v1/companies/test/members", r.URL.Path)
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	site := website.NewWithFS(fstest.MapFS{
+		"pages/index.html": &fstest.MapFile{Data: []byte("<html>Sweet Life</html>")},
+	})
+	response := httptest.NewRecorder()
+	NewServer(nil, site, APIHandlers{Companies: companyHandler}).ServeHTTP(
+		response,
+		httptest.NewRequest(http.MethodGet, "/api/v1/companies/test/members", nil),
 	)
 
 	if response.Code != http.StatusNoContent {

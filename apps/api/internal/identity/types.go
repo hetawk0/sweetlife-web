@@ -20,6 +20,8 @@ var (
 	ErrAccountUnavailable   = errors.New("account management is unavailable")
 	ErrPasswordReused       = errors.New("new password matches the current password")
 	ErrEmailChangeInvalid   = errors.New("email change link is invalid or expired")
+	ErrInvalidMemberRequest = errors.New("company member request is invalid")
+	ErrLastCompanyOwner     = errors.New("company must retain an active owner")
 )
 
 type User struct {

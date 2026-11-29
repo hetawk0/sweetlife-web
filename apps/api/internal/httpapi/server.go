@@ -11,16 +11,28 @@ type Database interface {
 	Ping(context.Context) error
 }
 
-func NewServer(database Database, site http.Handler, authRoutes ...http.Handler) http.Handler {
+type APIHandlers struct {
+	Auth      http.Handler
+	Companies http.Handler
+}
+
+func NewServer(database Database, site http.Handler, routes APIHandlers) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("/api/v1/healthz", methodHandler(http.MethodGet, liveness))
 	mux.Handle("/api/v1/readyz", methodHandler(http.MethodGet, readiness(database)))
-	if len(authRoutes) > 0 && authRoutes[0] != nil {
-		mux.Handle("/api/v1/auth", authRoutes[0])
-		mux.Handle("/api/v1/auth/", authRoutes[0])
+	if routes.Auth != nil {
+		mux.Handle("/api/v1/auth", routes.Auth)
+		mux.Handle("/api/v1/auth/", routes.Auth)
 	} else {
 		mux.HandleFunc("/api/v1/auth", authUnavailable)
 		mux.HandleFunc("/api/v1/auth/", authUnavailable)
+	}
+	if routes.Companies != nil {
+		mux.Handle("/api/v1/companies", routes.Companies)
+		mux.Handle("/api/v1/companies/", routes.Companies)
+	} else {
+		mux.HandleFunc("/api/v1/companies", companiesUnavailable)
+		mux.HandleFunc("/api/v1/companies/", companiesUnavailable)
 	}
 	mux.HandleFunc("/api", apiNotFound)
 	mux.HandleFunc("/api/", apiNotFound)
@@ -31,6 +43,10 @@ func NewServer(database Database, site http.Handler, authRoutes ...http.Handler)
 
 func authUnavailable(w http.ResponseWriter, r *http.Request) {
 	writeProblem(w, r, http.StatusServiceUnavailable, "Service Unavailable", "Authentication is not available until the database is configured.")
+}
+
+func companiesUnavailable(w http.ResponseWriter, r *http.Request) {
+	writeProblem(w, r, http.StatusServiceUnavailable, "Service Unavailable", "Company services are not available until the database is configured.")
 }
 
 func liveness(w http.ResponseWriter, _ *http.Request) {

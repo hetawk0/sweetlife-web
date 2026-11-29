@@ -53,7 +53,7 @@ func run() error {
 	}
 
 	var database httpapi.Database
-	var authRoutes http.Handler
+	var routes httpapi.APIHandlers
 	var emailClient *email.Client
 	var notificationRepository *notifications.Repository
 	var payloadCipher *notifications.PayloadCipher
@@ -124,12 +124,21 @@ func run() error {
 			return err
 		}
 		authHandler.SetAccountService(accountService)
-		authRoutes = authHandler.Routes()
+		routes.Auth = authHandler.Routes()
+		memberService, err := identity.NewMemberService(repository)
+		if err != nil {
+			return err
+		}
+		companyHandler, err := identity.NewCompanyHTTPHandler(authHandler, memberService)
+		if err != nil {
+			return err
+		}
+		routes.Companies = companyHandler.Routes()
 	}
 
 	server := &http.Server{
 		Addr:              cfg.Address,
-		Handler:           httpapi.NewServer(database, site, authRoutes),
+		Handler:           httpapi.NewServer(database, site, routes),
 		ReadHeaderTimeout: 5 * time.Second,
 		IdleTimeout:       60 * time.Second,
 	}

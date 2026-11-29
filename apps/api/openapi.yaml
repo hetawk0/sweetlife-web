@@ -464,10 +464,141 @@ paths:
       responses:
         "204": { description: Password changed; existing sessions revoked. }
         "400": { $ref: "#/components/responses/Problem" }
-  /api/v1/auth/companies/{companyID}/invitations:
+  /api/v1/companies/{companyID}/members:
+    get:
+      operationId: listCompanyMembers
+      summary: List company members
+      tags: [Company administration]
+      security: [{ accessCookie: [] }]
+      parameters:
+        - $ref: "#/components/parameters/CompanyID"
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+        - { name: cursor, in: query, schema: { type: string, maxLength: 2048 } }
+        - { name: status, in: query, schema: { type: string, enum: [all, active, deactivated], default: all } }
+        - { name: role, in: query, schema: { type: string, enum: [owner, manager, accountant, warehouse, agent, viewer] } }
+        - { name: search, in: query, schema: { type: string, maxLength: 100 } }
+      responses:
+        "200":
+          description: A company-scoped, cursor-paginated member list.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MemberPage" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+  /api/v1/companies/{companyID}/members/{userID}:
+    patch:
+      operationId: updateCompanyMember
+      summary: Change a member's company role or status
+      tags: [Company administration]
+      security: [{ accessCookie: [] }]
+      parameters:
+        - $ref: "#/components/parameters/CompanyID"
+        - $ref: "#/components/parameters/UserID"
+        - $ref: "#/components/parameters/Origin"
+        - $ref: "#/components/parameters/CSRF"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              additionalProperties: false
+              properties:
+                role: { type: string, enum: [owner, manager, accountant, warehouse, agent, viewer] }
+                status: { type: string, enum: [active, deactivated] }
+      responses:
+        "200":
+          description: The updated member and an audit event.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CompanyMember" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+  /api/v1/companies/{companyID}/invitations:
+    get:
+      operationId: listCompanyInvitations
+      summary: List pending company invitations
+      tags: [Company administration]
+      security: [{ accessCookie: [] }]
+      parameters:
+        - $ref: "#/components/parameters/CompanyID"
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+        - { name: cursor, in: query, schema: { type: string, maxLength: 2048 } }
+      responses:
+        "200":
+          description: A company-scoped, cursor-paginated list of pending invitations.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InvitationPage" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
     post:
       operationId: createCompanyInvitation
       summary: Invite a non-owner company member
+      tags: [Company administration]
+      security: [{ accessCookie: [] }]
+      parameters:
+        - $ref: "#/components/parameters/CompanyID"
+        - $ref: "#/components/parameters/Origin"
+        - $ref: "#/components/parameters/CSRF"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, role]
+              properties:
+                email: { type: string, format: email, maxLength: 320 }
+                role:
+                  type: string
+                  enum: [manager, accountant, warehouse, agent, viewer]
+      responses:
+        "201":
+          description: Invitation and encrypted email payload queued atomically.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, email, role]
+                properties:
+                  id: { type: string, format: uuid }
+                  email: { type: string, format: email }
+                  role: { type: string }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+  /api/v1/companies/{companyID}/invitations/{invitationID}:
+    delete:
+      operationId: revokeCompanyInvitation
+      summary: Revoke a pending company invitation
+      tags: [Company administration]
+      security: [{ accessCookie: [] }]
+      parameters:
+        - $ref: "#/components/parameters/CompanyID"
+        - $ref: "#/components/parameters/InvitationID"
+        - $ref: "#/components/parameters/Origin"
+        - $ref: "#/components/parameters/CSRF"
+      responses:
+        "204": { description: The invitation was revoked. }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+  /api/v1/auth/companies/{companyID}/invitations:
+    post:
+      operationId: createCompanyInvitationLegacy
+      summary: Invite a non-owner company member
+      deprecated: true
+      description: Legacy alias. Use POST /api/v1/companies/{companyID}/invitations.
       tags: [Identity]
       security: [{ accessCookie: [] }]
       parameters:
@@ -559,6 +690,21 @@ components:
       in: path
       required: true
       schema: { type: string, format: uuid }
+    CompanyID:
+      name: companyID
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    UserID:
+      name: userID
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    InvitationID:
+      name: invitationID
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
   schemas:
     Session:
       type: object
@@ -583,6 +729,49 @@ components:
         lastSeenAt: { type: string, format: date-time }
         accessExpiresAt: { type: string, format: date-time }
         expiresAt: { type: string, format: date-time }
+    CompanyMember:
+      type: object
+      required: [userId, fullName, email, role, status, joinedAt, updatedAt]
+      properties:
+        userId: { type: string, format: uuid }
+        fullName: { type: string }
+        email: { type: string }
+        role: { type: string, enum: [owner, manager, accountant, warehouse, agent, viewer] }
+        status: { type: string, enum: [active, deactivated] }
+        joinedAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    PendingInvitation:
+      type: object
+      required: [id, email, role, inviterName, createdAt, expiresAt]
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string, format: email }
+        role: { type: string, enum: [manager, accountant, warehouse, agent, viewer] }
+        inviterName: { type: string }
+        createdAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time }
+    MemberPage:
+      type: object
+      required: [items, page]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/CompanyMember" }
+        page: { $ref: "#/components/schemas/PageInfo" }
+    InvitationPage:
+      type: object
+      required: [items, page]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/PendingInvitation" }
+        page: { $ref: "#/components/schemas/PageInfo" }
+    PageInfo:
+      type: object
+      required: [limit, nextCursor]
+      properties:
+        limit: { type: integer, minimum: 1, maximum: 100 }
+        nextCursor: { type: [string, "null"] }
     Problem:
       type: object
       required: [type, title, status, detail, instance, requestId]

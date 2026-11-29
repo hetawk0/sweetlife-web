@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/enochdongbo/sweetlife-web/apps/api/internal/auth"
+	"github.com/enochdongbo/sweetlife-web/apps/api/internal/httpapi"
 	"github.com/enochdongbo/sweetlife-web/db"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -65,6 +66,76 @@ func TestPostgresSessionRotationAndRateLimiting(t *testing.T) {
 		INSERT INTO memberships (company_id, user_id, role) VALUES ($1, $2, 'owner')
 	`, companyID, userID); err != nil {
 		t.Fatalf("create test company membership: %v", err)
+	}
+	memberService, err := NewMemberService(repository)
+	if err != nil {
+		t.Fatalf("create member service: %v", err)
+	}
+	secondUserID := uuid.NewString()
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO users (id, full_name, email, password_hash, email_verified_at)
+		VALUES ($1, 'Second Test Owner', $2, 'unused-test-hash', now())
+	`, secondUserID, "owner-"+secondUserID+"@example.test"); err != nil {
+		t.Fatalf("create second test account: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO memberships (company_id, user_id, role) VALUES ($1, $2, 'owner')
+	`, companyID, secondUserID); err != nil {
+		t.Fatalf("create second test company membership: %v", err)
+	}
+	firstMemberPage, err := memberService.ListMembers(ctx, companyID, MemberQuery{
+		Page: httpapi.PageQuery{Limit: 1},
+	})
+	if err != nil || len(firstMemberPage.Items) != 1 || firstMemberPage.Page.NextCursor == nil {
+		t.Fatalf("first member page: page=%#v err=%v", firstMemberPage, err)
+	}
+	secondMemberPage, err := memberService.ListMembers(ctx, companyID, MemberQuery{
+		Page: httpapi.PageQuery{Limit: 1, Cursor: *firstMemberPage.Page.NextCursor},
+	})
+	if err != nil || len(secondMemberPage.Items) != 1 ||
+		firstMemberPage.Items[0].UserID == secondMemberPage.Items[0].UserID {
+		t.Fatalf("second member page: page=%#v err=%v", secondMemberPage, err)
+	}
+
+	managerRole := "manager"
+	if _, err := memberService.UpdateMember(
+		ctx, userID, companyID, secondUserID, MemberUpdate{Role: &managerRole},
+	); err != nil {
+		t.Fatalf("change second member role: %v", err)
+	}
+	if _, err := memberService.UpdateMember(
+		ctx, userID, companyID, userID, MemberUpdate{Role: &managerRole},
+	); !errors.Is(err, ErrLastCompanyOwner) {
+		t.Fatalf("expected last-owner protection, got %v", err)
+	}
+	ownerRole := "owner"
+	if _, err := memberService.UpdateMember(
+		ctx, userID, companyID, secondUserID, MemberUpdate{Role: &ownerRole},
+	); err != nil {
+		t.Fatalf("restore second member owner role: %v", err)
+	}
+
+	invitationID := uuid.NewString()
+	tokenHash := make([]byte, 32)
+	tokenHash[0] = 1
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO user_invitations (id, company_id, email, role, token_hash, invited_by, expires_at)
+		VALUES ($1, $2, $3, 'viewer', $4, $5, now() + interval '1 day')
+	`, invitationID, companyID, "invite-"+invitationID+"@example.test", tokenHash, userID); err != nil {
+		t.Fatalf("create test invitation: %v", err)
+	}
+	invitations, err := memberService.ListInvitations(
+		ctx, companyID, httpapi.PageQuery{Limit: 1},
+	)
+	if err != nil || len(invitations.Items) != 1 || invitations.Items[0].ID != invitationID {
+		t.Fatalf("list test invitation: page=%#v err=%v", invitations, err)
+	}
+	if err := memberService.RevokeInvitation(ctx, userID, companyID, invitationID); err != nil {
+		t.Fatalf("revoke test invitation: %v", err)
+	}
+	invitations, err = memberService.ListInvitations(ctx, companyID, httpapi.PageQuery{Limit: 1})
+	if err != nil || len(invitations.Items) != 0 {
+		t.Fatalf("revoked invitation remained listed: page=%#v err=%v", invitations, err)
 	}
 
 	user, err := repository.FindUserByLogin(ctx, "owner-"+userID+"@example.test")

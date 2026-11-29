@@ -12,6 +12,9 @@ import (
 )
 
 func TestLoginRouteSetsSecureHttpOnlySessionCookies(t *testing.T) {
+	if cookiePath != "/api/v1" {
+		t.Fatalf("session cookies are scoped to %q; company routes require /api/v1", cookiePath)
+	}
 	passwordHash, err := auth.HashPassword("correct horse battery staple")
 	if err != nil {
 		t.Fatalf("hash test password: %v", err)

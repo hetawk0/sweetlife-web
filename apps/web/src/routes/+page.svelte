@@ -152,6 +152,15 @@
 			<p class="mb-1 ml-2 mt-5 text-[0.62rem] font-bold tracking-[0.12em] text-nav-text/70 max-md:hidden">
 				ACCOUNT
 			</p>
+			{#if session.memberships.some((membership) => membership.role === 'owner')}
+				<a
+					href="/team"
+					class="flex min-h-10 items-center gap-3 rounded-lg px-3 text-sm text-nav-text/80 hover:bg-nav-active-bg hover:text-nav-text max-md:min-h-9 max-md:px-2 max-md:text-xs"
+				>
+					<span class="w-6 text-center text-[0.64rem] font-bold" aria-hidden="true">TM</span>
+					<span>Team administration</span>
+				</a>
+			{/if}
 			<a
 				href="/settings"
 				class="flex min-h-10 items-center gap-3 rounded-lg px-3 text-sm text-nav-text/80 hover:bg-nav-active-bg hover:text-nav-text max-md:min-h-9 max-md:px-2 max-md:text-xs"
@@ -323,6 +332,9 @@
 							<div class="grid flex-1 gap-0.5">
 								<strong class="text-xs font-semibold">Invite your team</strong>
 								<small class="text-[0.68rem] leading-relaxed text-text-muted">Add users with the right company roles and permissions.</small>
+								{#if session.memberships.some((membership) => membership.role === 'owner')}
+									<a href="/team" class="mt-1 text-xs font-semibold text-primary hover:underline">Manage team</a>
+								{/if}
 							</div>
 						</li>
 						<li class="flex items-start gap-3 px-1 py-3">
