@@ -1,5 +1,14 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import AccountDirectory from '../../lib/components/accounting/AccountDirectory.svelte';
+	import {
+		accountQueryParams,
+		downloadCompanyAccountExport,
+		isAccountPage,
+		type Account,
+		type AccountExportFormat,
+		type AccountFilters
+	} from '../../lib/accounting-api';
 	import WorkspaceSidebar from '../../lib/components/WorkspaceSidebar.svelte';
 	import { companyFetch, currentSessionResponse, problemDetail } from '../../lib/auth-api';
 
@@ -14,16 +23,6 @@
 		email: string;
 		platformRole: string;
 		memberships: Membership[];
-	}
-
-	interface Account {
-		id: string;
-		code: string;
-		name: string;
-		type: 'asset' | 'liability' | 'equity' | 'income' | 'expense';
-		normalBalance: 'debit' | 'credit';
-		isSystem: boolean;
-		isActive: boolean;
 	}
 
 	interface JournalEntry {
@@ -42,18 +41,12 @@
 		page: { limit: number; nextCursor: string | null };
 	}
 
-	interface AccountPage extends PageResult<Account> {
-		baseCurrency: string;
-	}
-
 	interface JournalDraftLine {
 		key: string;
 		accountId: string;
 		side: 'debit' | 'credit';
 		amount: string;
 	}
-
-	const accountTypes: Account['type'][] = ['asset', 'liability', 'equity', 'income', 'expense'];
 
 	let session = $state<WorkspaceSession | null>(null);
 	let companyId = $state('');
@@ -65,6 +58,13 @@
 	let accountSearch = $state('');
 	let accountTypeFilter = $state<Account['type'] | ''>('');
 	let accountStatusFilter = $state<'active' | 'inactive' | 'all'>('active');
+	let accountPageSize = $state(50);
+	let appliedAccountSearch = $state('');
+	let appliedAccountTypeFilter = $state<Account['type'] | ''>('');
+	let appliedAccountStatusFilter = $state<'active' | 'inactive' | 'all'>('active');
+	let appliedAccountPageSize = $state(50);
+	let accountPage = $state(1);
+	let exportingAccounts = $state<AccountExportFormat | ''>('');
 	let journalEntries = $state<JournalEntry[]>([]);
 	let nextJournalCursor = $state<string | null>(null);
 	let loading = $state(true);
@@ -79,7 +79,18 @@
 	let draftLines = $state<JournalDraftLine[]>([newLine('debit'), newLine('credit')]);
 	let pendingIdempotencyKey = '';
 	let pendingPayload = '';
-
+	let accountFiltersChanged = $derived(
+		accountSearch.trim() !== appliedAccountSearch ||
+			accountTypeFilter !== appliedAccountTypeFilter ||
+			accountStatusFilter !== appliedAccountStatusFilter ||
+			accountPageSize !== appliedAccountPageSize
+	);
+	let accountPageItems = $derived(
+		visibleAccounts.slice(
+			(accountPage - 1) * appliedAccountPageSize,
+			accountPage * appliedAccountPageSize
+		)
+	);
 	onMount(() => {
 		void loadAccounting();
 	});
@@ -114,7 +125,7 @@
 			companyName = membership.name;
 
 			const [accountResponse, journalResponse] = await Promise.all([
-				companyFetch(`/companies/${companyId}/accounts?${accountQueryParams().toString()}`),
+				companyFetch(`/companies/${companyId}/accounts?${accountQueryParams(appliedAccountFilters()).toString()}`),
 				companyFetch(`/companies/${companyId}/journal-entries?limit=20`)
 			]);
 			if (!accountResponse.ok) {
@@ -151,30 +162,32 @@
 		}
 	}
 
-	async function loadMoreAccounts() {
-		if (!nextAccountCursor || loadingMoreAccounts) return;
+	async function loadMoreAccounts(): Promise<boolean> {
+		if (!nextAccountCursor || loadingMoreAccounts) return false;
 		loadingMoreAccounts = true;
 		error = '';
 		try {
 			const response = await companyFetch(
-				`/companies/${companyId}/accounts?${accountQueryParams(nextAccountCursor).toString()}`
+				`/companies/${companyId}/accounts?${accountQueryParams(appliedAccountFilters(), nextAccountCursor).toString()}`
 			);
 			if (!response.ok) {
 				error = await problemDetail(response);
-				return;
+				return false;
 			}
 			const result: unknown = await response.json();
 			if (!isAccountPage(result)) {
 				error = 'The next account page could not be read. Try again.';
-				return;
+				return false;
 			}
 			visibleAccounts = [...visibleAccounts, ...result.items];
-			if (accountStatusFilter === 'active' && accountSearch.trim() === '' && !accountTypeFilter) {
+			if (isDefaultActiveFilter(appliedAccountFilters())) {
 				accounts = [...accounts, ...result.items];
 			}
 			nextAccountCursor = result.page.nextCursor;
+			return true;
 		} catch {
 			error = 'Could not load more accounts. Check your connection and try again.';
+			return false;
 		} finally {
 			loadingMoreAccounts = false;
 		}
@@ -183,11 +196,12 @@
 	async function applyAccountFilters(event: SubmitEvent) {
 		event.preventDefault();
 		if (!companyId || filteringAccounts) return;
+		const filters = draftAccountFilters();
 		filteringAccounts = true;
 		error = '';
 		try {
 			const response = await companyFetch(
-				`/companies/${companyId}/accounts?${accountQueryParams().toString()}`
+				`/companies/${companyId}/accounts?${accountQueryParams(filters).toString()}`
 			);
 			if (!response.ok) {
 				error = await problemDetail(response);
@@ -200,6 +214,12 @@
 			}
 			visibleAccounts = result.items;
 			nextAccountCursor = result.page.nextCursor;
+			accountPage = 1;
+			appliedAccountSearch = filters.search;
+			appliedAccountTypeFilter = filters.type;
+			appliedAccountStatusFilter = filters.status;
+			appliedAccountPageSize = filters.limit;
+			if (isDefaultActiveFilter(filters)) accounts = result.items;
 		} catch {
 			error = 'Could not search accounts. Check your connection and try again.';
 		} finally {
@@ -207,15 +227,60 @@
 		}
 	}
 
-	function accountQueryParams(cursor?: string) {
-		const params = new URLSearchParams({ limit: '50', status: accountStatusFilter });
-		const search = accountSearch.trim();
-		if (search) params.set('search', search);
-		if (accountTypeFilter) params.set('type', accountTypeFilter);
-		if (cursor) params.set('cursor', cursor);
-		return params;
+	function draftAccountFilters(): AccountFilters {
+		return {
+			search: accountSearch.trim(),
+			type: accountTypeFilter,
+			status: accountStatusFilter,
+			limit: accountPageSize
+		};
 	}
 
+	function appliedAccountFilters(): AccountFilters {
+		return {
+			search: appliedAccountSearch,
+			type: appliedAccountTypeFilter,
+			status: appliedAccountStatusFilter,
+			limit: appliedAccountPageSize
+		};
+	}
+
+	function isDefaultActiveFilter(filters: AccountFilters): boolean {
+		return filters.status === 'active' && filters.search === '' && filters.type === '';
+	}
+
+	async function showNextAccountPage() {
+		if (accountFiltersChanged || filteringAccounts || loadingMoreAccounts) return;
+		const nextPageStart = accountPage * appliedAccountPageSize;
+		if (nextPageStart < visibleAccounts.length) {
+			accountPage += 1;
+			return;
+		}
+		if (await loadMoreAccounts() && nextPageStart < visibleAccounts.length) {
+			accountPage += 1;
+		}
+	}
+
+	function showPreviousAccountPage() {
+		if (accountPage > 1 && !accountFiltersChanged && !filteringAccounts) accountPage -= 1;
+	}
+
+	async function exportAccountDirectory(format: AccountExportFormat, reason: string) {
+		if (!companyId || exportingAccounts || accountFiltersChanged) return;
+		exportingAccounts = format;
+		error = '';
+		try {
+			await downloadCompanyAccountExport(
+				companyId, appliedAccountFilters(), format, reason,
+			);
+		} catch (cause) {
+			error = cause instanceof Error
+				? cause.message
+				: 'Could not export the chart of accounts. Check your connection and try again.';
+		} finally {
+			exportingAccounts = '';
+		}
+	}
 	async function loadMoreJournals() {
 		if (!nextJournalCursor || loadingMore) return;
 		loadingMore = true;
@@ -399,39 +464,6 @@
 		);
 	}
 
-	function isAccount(value: unknown): value is Account {
-		return (
-			typeof value === 'object' &&
-			value !== null &&
-			'id' in value &&
-			typeof value.id === 'string' &&
-			'code' in value &&
-			typeof value.code === 'string' &&
-			'name' in value &&
-			typeof value.name === 'string' &&
-			'type' in value &&
-			isAccountType(value.type) &&
-			'normalBalance' in value &&
-			(value.normalBalance === 'debit' || value.normalBalance === 'credit') &&
-			'isSystem' in value &&
-			typeof value.isSystem === 'boolean' &&
-			'isActive' in value &&
-			typeof value.isActive === 'boolean'
-		);
-	}
-
-	function isAccountType(value: unknown): value is Account['type'] {
-		return typeof value === 'string' && accountTypes.some((type) => type === value);
-	}
-
-	function isAccountPage(value: unknown): value is AccountPage {
-		return (
-			isPageResult(value, isAccount) &&
-			'baseCurrency' in value &&
-			(value.baseCurrency === 'USD' || value.baseCurrency === 'LRD')
-		);
-	}
-
 	function isJournalEntry(value: unknown): value is JournalEntry {
 		return (
 			typeof value === 'object' &&
@@ -514,86 +546,6 @@
 				{#if notice}
 					<p class="mb-0 rounded-lg border border-success/30 bg-success-bg p-3 text-sm text-success" role="status">{notice}</p>
 				{/if}
-
-				{#snippet accountDirectory()}
-				<section class="rounded-xl border border-border bg-surface p-5 shadow-sm max-sm:p-4" aria-labelledby="accounts-title">
-					<div class="mb-4 flex items-start justify-between gap-3">
-						<div>
-							<h2 id="accounts-title" class="mb-1 text-lg font-bold">Chart of accounts</h2>
-							<p class="mb-0 text-sm text-text-muted">Search the company chart by code, name, type, or status.</p>
-						</div>
-						<span class="rounded-full bg-surface-tint px-3 py-1 text-xs font-semibold">{visibleAccounts.length} shown</span>
-					</div>
-					<form class="mb-4 grid gap-3 sm:grid-cols-[minmax(12rem,1fr)_12rem_10rem_auto]" onsubmit={applyAccountFilters}>
-						<label class="grid gap-1 text-xs font-semibold" for="account-search">
-							Search accounts
-							<input
-								id="account-search"
-								bind:value={accountSearch}
-								maxlength="100"
-								placeholder="Code or account name"
-								oninput={() => { nextAccountCursor = null; }}
-								class="min-h-10 rounded-lg border border-border-input bg-bg px-3 text-sm font-normal outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
-							/>
-						</label>
-						<label class="grid gap-1 text-xs font-semibold" for="account-type">
-							Account type
-							<select id="account-type" bind:value={accountTypeFilter} onchange={() => { nextAccountCursor = null; }} class="min-h-10 rounded-lg border border-border-input bg-bg px-3 text-sm font-normal">
-								<option value="">All types</option>
-								{#each accountTypes as type}
-									<option value={type} class="capitalize">{type}</option>
-								{/each}
-							</select>
-						</label>
-						<label class="grid gap-1 text-xs font-semibold" for="account-status">
-							Status
-							<select id="account-status" bind:value={accountStatusFilter} onchange={() => { nextAccountCursor = null; }} class="min-h-10 rounded-lg border border-border-input bg-bg px-3 text-sm font-normal">
-								<option value="active">Active</option>
-								<option value="inactive">Inactive</option>
-								<option value="all">All statuses</option>
-							</select>
-						</label>
-						<button type="submit" disabled={filteringAccounts} class="min-h-10 self-end rounded-lg bg-primary px-4 text-sm font-semibold text-on-primary disabled:opacity-50">
-							{filteringAccounts ? 'Searching…' : 'Search'}
-						</button>
-					</form>
-					<div class="overflow-x-auto">
-						<table class="w-full min-w-[36rem] border-collapse text-left text-sm">
-							<thead>
-								<tr class="border-b border-border text-xs text-text-muted">
-									<th class="px-3 py-2 font-semibold">Code</th>
-									<th class="px-3 py-2 font-semibold">Account</th>
-									<th class="px-3 py-2 font-semibold">Type</th>
-									<th class="px-3 py-2 font-semibold">Normal balance</th>
-									<th class="px-3 py-2 font-semibold">Status</th>
-								</tr>
-							</thead>
-							<tbody>
-								{#each visibleAccounts as account (account.id)}
-									<tr class="border-b border-border last:border-0">
-										<td class="px-3 py-2.5 font-mono text-xs">{account.code}</td>
-										<td class="px-3 py-2.5 font-medium">{account.name}</td>
-										<td class="px-3 py-2.5 capitalize text-text-muted">{account.type.replace('_', ' ')}</td>
-										<td class="px-3 py-2.5 capitalize text-text-muted">{account.normalBalance}</td>
-										<td class="px-3 py-2.5 text-text-muted">{account.isActive ? 'Active' : 'Inactive'}{account.isSystem ? ' · System' : ''}</td>
-									</tr>
-								{:else}
-									<tr><td colspan="5" class="px-3 py-8 text-center text-sm text-text-muted">No accounts match these filters.</td></tr>
-								{/each}
-							</tbody>
-						</table>
-					</div>
-					{#if nextAccountCursor}
-						<button
-							disabled={loadingMoreAccounts}
-							onclick={() => void loadMoreAccounts()}
-							class="mt-4 min-h-10 w-full rounded-lg border border-border px-4 text-sm font-semibold text-primary hover:bg-surface-tint disabled:opacity-50"
-						>
-							{loadingMoreAccounts ? 'Loading…' : 'Load more accounts'}
-						</button>
-					{/if}
-				</section>
-				{/snippet}
 
 				<section class="grid gap-6 xl:grid-cols-[minmax(0,1.15fr)_minmax(20rem,0.85fr)]">
 					<article class="rounded-xl border border-border bg-surface p-5 shadow-sm max-sm:p-4">
@@ -693,7 +645,29 @@
 						{/if}
 					</article>
 				</section>
-				{@render accountDirectory()}
+				<AccountDirectory
+					accounts={accountPageItems}
+					page={accountPage}
+					pageSize={accountPageSize}
+					appliedPageSize={appliedAccountPageSize}
+					loadedCount={visibleAccounts.length}
+					hasMore={nextAccountCursor !== null}
+					search={accountSearch}
+					typeFilter={accountTypeFilter}
+					statusFilter={accountStatusFilter}
+					filtersChanged={accountFiltersChanged}
+					filtering={filteringAccounts}
+					loadingNext={loadingMoreAccounts}
+					exporting={exportingAccounts}
+					onSearchChange={(value) => (accountSearch = value)}
+					onTypeChange={(value) => (accountTypeFilter = value)}
+					onStatusChange={(value) => (accountStatusFilter = value)}
+					onPageSizeChange={(value) => (accountPageSize = value)}
+					onApplyFilters={applyAccountFilters}
+					onExport={(format, reason) => void exportAccountDirectory(format, reason)}
+					onNextPage={() => void showNextAccountPage()}
+					onPreviousPage={showPreviousAccountPage}
+				/>
 			</div>
 		</main>
 	</div>

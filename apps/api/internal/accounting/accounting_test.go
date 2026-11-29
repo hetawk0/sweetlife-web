@@ -1,15 +1,22 @@
 package accounting
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
+	"encoding/csv"
 	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/hetawk0/sweetlife-web/apps/api/internal/authz"
 	"github.com/hetawk0/sweetlife-web/apps/api/internal/httpapi"
+	"github.com/xuri/excelize/v2"
 )
 
 type testStore struct {
@@ -24,6 +31,9 @@ type testStore struct {
 	createdDate    time.Time
 	createdMemo    string
 	createdLines   []JournalLine
+	exportAudit    AccountExportAudit
+	exportCompany  string
+	exportActor    string
 }
 
 func (store *testStore) GetBaseCurrency(context.Context, string) (string, error) {
@@ -69,6 +79,17 @@ func (store *testStore) ListAccounts(
 		accounts = accounts[:limit]
 	}
 	return accounts, nil
+}
+
+func (store *testStore) RecordAccountExport(
+	_ context.Context,
+	companyID, actorID string,
+	audit AccountExportAudit,
+) error {
+	store.exportAudit = audit
+	store.exportCompany = companyID
+	store.exportActor = actorID
+	return nil
 }
 
 func (store *testStore) ListJournalEntries(
@@ -264,6 +285,61 @@ func TestListAccountsUsesStableCursorPages(t *testing.T) {
 	}
 }
 
+func TestAccountPaginationSupportsTwoHundredRows(t *testing.T) {
+	t.Parallel()
+
+	accounts := make([]Account, 201)
+	for index := range accounts {
+		accounts[index] = Account{
+			ID: uuid.NewString(), Code: fmt.Sprintf("%04d", index), IsActive: true,
+		}
+	}
+	service, err := NewService(&testStore{accounts: accounts})
+	if err != nil {
+		t.Fatalf("create accounting service: %v", err)
+	}
+	companyID := uuid.NewString()
+	first, err := service.ListAccounts(context.Background(), companyID, AccountQuery{
+		Page: httpapi.PageQuery{Limit: 200},
+	})
+	if err != nil {
+		t.Fatalf("list first 200 account rows: %v", err)
+	}
+	if len(first.Items) != 200 || first.Page.Limit != 200 || first.Page.NextCursor == nil {
+		t.Fatalf("first 200-account page = %#v", first)
+	}
+	second, err := service.ListAccounts(context.Background(), companyID, AccountQuery{
+		Page: httpapi.PageQuery{Limit: 200, Cursor: *first.Page.NextCursor},
+	})
+	if err != nil {
+		t.Fatalf("list next account page: %v", err)
+	}
+	if len(second.Items) != 1 || second.Items[0].Code != "0200" ||
+		second.Page.NextCursor != nil {
+		t.Fatalf("final account page = %#v", second)
+	}
+	if _, err := service.ListAccounts(context.Background(), companyID, AccountQuery{
+		Page: httpapi.PageQuery{Limit: 201},
+	}); !errors.Is(err, ErrInvalidRequest) {
+		t.Fatalf("201-row page error = %v", err)
+	}
+}
+
+func TestParseAccountPageQueryAllowsUpToTwoHundredRows(t *testing.T) {
+	t.Parallel()
+
+	query, err := parseAccountPageQuery(map[string][]string{"limit": {"200"}})
+	if err != nil || query.Limit != 200 {
+		t.Fatalf("200-row query = %#v, err=%v", query, err)
+	}
+	if _, err := parseAccountPageQuery(map[string][]string{"limit": {"201"}}); err == nil {
+		t.Fatal("201-row account page unexpectedly accepted")
+	}
+	if _, err := parseAccountPageQuery(map[string][]string{"limit": {"30", "50"}}); err == nil {
+		t.Fatal("duplicate account page limit unexpectedly accepted")
+	}
+}
+
 func TestListAccountsFiltersBeforePagination(t *testing.T) {
 	t.Parallel()
 
@@ -323,6 +399,174 @@ func TestListAccountsRejectsInvalidFilters(t *testing.T) {
 				t.Fatalf("invalid account filter error = %v", err)
 			}
 		})
+	}
+}
+
+func TestExportAccountsAppliesFiltersAndBoundsResultSize(t *testing.T) {
+	t.Parallel()
+
+	store := &testStore{accounts: []Account{
+		{Code: "1000", Name: "Cash", Type: "asset", IsActive: true},
+		{Code: "1010", Name: "Cash reserve", Type: "asset", IsActive: true},
+		{Code: "1020", Name: "Old cash", Type: "asset", IsActive: false},
+		{Code: "4000", Name: "Sales", Type: "income", IsActive: true},
+	}}
+	service, err := NewService(store)
+	if err != nil {
+		t.Fatalf("create accounting service: %v", err)
+	}
+	accounts, err := service.ExportAccounts(
+		context.Background(), uuid.NewString(), " cash ", "ASSET", "",
+	)
+	if err != nil {
+		t.Fatalf("export filtered accounts: %v", err)
+	}
+	if len(accounts) != 2 || accounts[0].Code != "1000" || accounts[1].Code != "1010" {
+		t.Fatalf("filtered export accounts = %#v", accounts)
+	}
+
+	tooManyAccounts := make([]Account, maxAccountExportRows+1)
+	for index := range tooManyAccounts {
+		tooManyAccounts[index] = Account{Code: "1", Name: "Account", IsActive: true}
+	}
+	largeService, err := NewService(&testStore{accounts: tooManyAccounts})
+	if err != nil {
+		t.Fatalf("create large accounting service: %v", err)
+	}
+	if _, err := largeService.ExportAccounts(
+		context.Background(), uuid.NewString(), "", "", "all",
+	); !errors.Is(err, ErrExportTooLarge) {
+		t.Fatalf("oversized export error = %v", err)
+	}
+}
+
+func TestRecordAccountExportRequiresReasonAndStoresNormalizedFilters(t *testing.T) {
+	t.Parallel()
+
+	store := &testStore{}
+	service, err := NewService(store)
+	if err != nil {
+		t.Fatalf("create accounting service: %v", err)
+	}
+	companyID, actorID := uuid.NewString(), uuid.NewString()
+	audit := AccountExportAudit{
+		Format: accountExportCSV, Search: " Cash ", Type: "ASSET",
+		RowCount: 2, Reason: "Monthly reconciliation", RequestID: "req-123",
+	}
+	if err := service.RecordAccountExport(context.Background(), companyID, actorID, audit); err != nil {
+		t.Fatalf("record account export: %v", err)
+	}
+	if store.exportCompany != companyID || store.exportActor != actorID ||
+		store.exportAudit.Search != "Cash" || store.exportAudit.Type != "asset" ||
+		store.exportAudit.Status != "active" || store.exportAudit.Reason != "Monthly reconciliation" {
+		t.Fatalf("account export audit record = %#v", store.exportAudit)
+	}
+	audit.Reason = " "
+	if err := service.RecordAccountExport(context.Background(), companyID, actorID, audit); !errors.Is(err, ErrInvalidRequest) {
+		t.Fatalf("empty account export reason error = %v", err)
+	}
+}
+
+func TestExportAccountsHandlerReturnsAuditedFilteredCSV(t *testing.T) {
+	t.Parallel()
+
+	store := &testStore{accounts: []Account{
+		{ID: uuid.NewString(), Code: "1000", Name: "Cash", Type: "asset", IsActive: true},
+		{ID: uuid.NewString(), Code: "1010", Name: "Bank", Type: "asset", IsActive: true},
+	}}
+	service, err := NewService(store)
+	if err != nil {
+		t.Fatalf("create accounting service: %v", err)
+	}
+	companyID, actorID := uuid.NewString(), uuid.NewString()
+	request := httptest.NewRequest(
+		http.MethodGet,
+		"/api/v1/companies/"+companyID+"/accounts/export?format=csv&search=cash",
+		nil,
+	)
+	request.SetPathValue("companyID", companyID)
+	request.Header.Set("X-Export-Reason", "Monthly cash review")
+	request = request.WithContext(authz.WithPrincipal(request.Context(), authz.Principal{
+		UserID: actorID,
+	}))
+	response := httptest.NewRecorder()
+	(&HTTPHandler{service: service}).exportAccounts(response, request)
+
+	if response.Code != http.StatusOK ||
+		response.Header().Get("Content-Type") != "text/csv; charset=utf-8" ||
+		response.Header().Get("Content-Disposition") != `attachment; filename="chart-of-accounts.csv"` {
+		t.Fatalf("account export response = %d, %#v", response.Code, response.Header())
+	}
+	rows, err := csv.NewReader(response.Body).ReadAll()
+	if err != nil {
+		t.Fatalf("read exported account CSV: %v", err)
+	}
+	if len(rows) != 2 || rows[1][0] != "1000" {
+		t.Fatalf("filtered account export rows = %#v", rows)
+	}
+	if store.exportCompany != companyID || store.exportActor != actorID ||
+		store.exportAudit.Reason != "Monthly cash review" ||
+		store.exportAudit.Search != "cash" || store.exportAudit.RowCount != 1 {
+		t.Fatalf("account export audit values = %#v", store.exportAudit)
+	}
+
+	missingReason := httptest.NewRequest(
+		http.MethodGet,
+		"/api/v1/companies/"+companyID+"/accounts/export?format=csv",
+		nil,
+	)
+	missingReason.SetPathValue("companyID", companyID)
+	missingReason = missingReason.WithContext(authz.WithPrincipal(
+		missingReason.Context(), authz.Principal{UserID: actorID},
+	))
+	missingReasonResponse := httptest.NewRecorder()
+	(&HTTPHandler{service: service}).exportAccounts(missingReasonResponse, missingReason)
+	if missingReasonResponse.Code != http.StatusBadRequest {
+		t.Fatalf("missing export reason status = %d", missingReasonResponse.Code)
+	}
+}
+
+func TestAccountExportsProduceSafeCSVAndValidExcelWorkbook(t *testing.T) {
+	t.Parallel()
+
+	accounts := []Account{{
+		Code: "1000", Name: "=HYPERLINK(\"https://example.test\")", Type: "asset",
+		NormalBalance: "debit", IsActive: true, IsSystem: true,
+	}}
+	csvData, csvType, csvExtension, err := encodeAccountExport(accounts, accountExportCSV)
+	if err != nil {
+		t.Fatalf("encode account CSV: %v", err)
+	}
+	if csvType != "text/csv; charset=utf-8" || csvExtension != "csv" {
+		t.Fatalf("CSV metadata = %q, %q", csvType, csvExtension)
+	}
+	csvRows, err := csv.NewReader(bytes.NewReader(csvData)).ReadAll()
+	if err != nil {
+		t.Fatalf("read exported CSV: %v", err)
+	}
+	if len(csvRows) != 2 || csvRows[1][1] != "'=HYPERLINK(\"https://example.test\")" {
+		t.Fatalf("CSV formula protection = %#v", csvRows)
+	}
+
+	xlsxData, xlsxType, xlsxExtension, err := encodeAccountExport(accounts, accountExportXLSX)
+	if err != nil {
+		t.Fatalf("encode account Excel workbook: %v", err)
+	}
+	if xlsxType != "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" ||
+		xlsxExtension != "xlsx" {
+		t.Fatalf("Excel metadata = %q, %q", xlsxType, xlsxExtension)
+	}
+	workbook, err := excelize.OpenReader(bytes.NewReader(xlsxData))
+	if err != nil {
+		t.Fatalf("open exported Excel workbook: %v", err)
+	}
+	defer workbook.Close()
+	rows, err := workbook.GetRows("Accounts")
+	if err != nil {
+		t.Fatalf("read exported Excel rows: %v", err)
+	}
+	if len(rows) != 2 || rows[1][1] != accounts[0].Name || rows[1][5] != "Yes" {
+		t.Fatalf("Excel export rows = %#v", rows)
 	}
 }
 

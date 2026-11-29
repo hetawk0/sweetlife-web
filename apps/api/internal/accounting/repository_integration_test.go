@@ -28,6 +28,26 @@ func TestPostgresJournalIsBalancedIdempotentAndAppendOnly(t *testing.T) {
 	}
 
 	companyID, actorID, currency := ensureAccountingIntegrationCompany(t, ctx, pool)
+	exportRequestID := "account-export-" + uuid.NewString()
+	if err := repository.RecordAccountExport(ctx, companyID, actorID, AccountExportAudit{
+		Format: accountExportCSV, Status: "active", RowCount: 1,
+		Reason: "integration export audit", RequestID: exportRequestID,
+	}); err != nil {
+		t.Fatalf("record account export audit: %v", err)
+	}
+	var exportAction, exportEntity, exportReason string
+	if err := pool.QueryRow(ctx, `
+		SELECT action, entity_type, after_values->>'reason'
+		FROM audit_log
+		WHERE company_id = $1 AND request_id = $2
+	`, companyID, exportRequestID).Scan(&exportAction, &exportEntity, &exportReason); err != nil {
+		t.Fatalf("read account export audit event: %v", err)
+	}
+	if exportAction != "accounting.accounts.exported" ||
+		exportEntity != "account" || exportReason != "integration export audit" {
+		t.Fatalf("account export audit event = %q, %q, %q",
+			exportAction, exportEntity, exportReason)
+	}
 
 	var cashAccountID, capitalAccountID string
 	if err := pool.QueryRow(ctx, `

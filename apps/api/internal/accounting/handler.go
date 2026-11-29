@@ -37,6 +37,11 @@ func (handler *HTTPHandler) Routes() http.Handler {
 			authz.PermissionAccountsManage, http.HandlerFunc(handler.listAccounts),
 		),
 	})
+	registerAccountingRoutes(mux, "/api/v1/companies/{companyID}/accounts/export", map[string]http.Handler{
+		http.MethodGet: handler.auth.RequireCompanyPermission(
+			authz.PermissionAccountsManage, http.HandlerFunc(handler.exportAccounts),
+		),
+	})
 	registerAccountingRoutes(mux, "/api/v1/companies/{companyID}/journal-entries", map[string]http.Handler{
 		http.MethodGet: handler.auth.RequireCompanyPermission(
 			authz.PermissionJournalsManage, http.HandlerFunc(handler.listJournalEntries),
@@ -68,45 +73,6 @@ func registerAccountingRoutes(mux *http.ServeMux, pattern string, handlers map[s
 		}
 		handler.ServeHTTP(w, r)
 	}))
-}
-
-func (handler *HTTPHandler) listAccounts(w http.ResponseWriter, r *http.Request) {
-	queryValues := r.URL.Query()
-	if err := allowAccountingQuery(queryValues, "limit", "cursor", "search", "type", "status"); err != nil {
-		writeInvalidAccountingQuery(w, r)
-		return
-	}
-	pageQuery, err := httpapi.ParsePageQuery(queryValues)
-	if err != nil {
-		writeInvalidAccountingQuery(w, r)
-		return
-	}
-	search, err := singleAccountingQueryValue(queryValues, "search")
-	if err != nil {
-		writeInvalidAccountingQuery(w, r)
-		return
-	}
-	accountType, err := singleAccountingQueryValue(queryValues, "type")
-	if err != nil {
-		writeInvalidAccountingQuery(w, r)
-		return
-	}
-	status, err := singleAccountingQueryValue(queryValues, "status")
-	if err != nil {
-		writeInvalidAccountingQuery(w, r)
-		return
-	}
-	result, err := handler.service.ListAccounts(
-		r.Context(),
-		r.PathValue("companyID"),
-		AccountQuery{Page: pageQuery, Search: search, Type: accountType, Status: status},
-	)
-	if err != nil {
-		handler.writeError(w, r, err)
-		return
-	}
-	w.Header().Set("Cache-Control", "no-store")
-	httpapi.WriteJSON(w, http.StatusOK, result)
 }
 
 func (handler *HTTPHandler) listJournalEntries(w http.ResponseWriter, r *http.Request) {
@@ -198,6 +164,8 @@ func (handler *HTTPHandler) writeError(w http.ResponseWriter, r *http.Request, e
 		httpapi.WriteProblem(w, r, http.StatusBadRequest, "Bad Request", "The accounting request is invalid.")
 	case errors.Is(err, ErrNotFound):
 		httpapi.WriteProblem(w, r, http.StatusNotFound, "Not Found", "The requested accounting resource does not exist.")
+	case errors.Is(err, ErrExportTooLarge):
+		httpapi.WriteProblem(w, r, http.StatusRequestEntityTooLarge, "Export Too Large", "Narrow the account filters and try the export again.")
 	case errors.Is(err, ErrIdempotencyConflict):
 		httpapi.WriteProblem(w, r, http.StatusConflict, "Conflict", "This idempotency key was already used for a different journal entry.")
 	case errors.Is(err, ErrPeriodLocked), errors.Is(err, ErrAlreadyReversed):

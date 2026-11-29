@@ -18,11 +18,15 @@ import (
 	"github.com/hetawk0/sweetlife-web/apps/api/internal/httpapi"
 )
 
-const maxMoneyMinor int64 = 9_000_000_000_000_000
+const (
+	maxMoneyMinor       int64 = 9_000_000_000_000_000
+	maxAccountPageLimit       = 200
+)
 
 var (
 	ErrInvalidRequest      = errors.New("invalid accounting request")
 	ErrNotFound            = errors.New("accounting resource not found")
+	ErrExportTooLarge      = errors.New("account export exceeds the maximum row count")
 	ErrIdempotencyConflict = errors.New("idempotency key was already used for a different request")
 	ErrPeriodLocked        = errors.New("accounting period is locked")
 	ErrAlreadyReversed     = errors.New("journal entry has already been reversed")
@@ -61,6 +65,16 @@ type AccountQuery struct {
 	Search string
 	Type   string
 	Status string
+}
+
+type AccountExportAudit struct {
+	Format    string
+	Search    string
+	Type      string
+	Status    string
+	RowCount  int
+	Reason    string
+	RequestID string
 }
 
 type JournalCursor struct {
@@ -120,6 +134,7 @@ type JournalEntry struct {
 type Store interface {
 	GetBaseCurrency(context.Context, string) (string, error)
 	ListAccounts(context.Context, string, *AccountCursor, string, string, string, int) ([]Account, error)
+	RecordAccountExport(context.Context, string, string, AccountExportAudit) error
 	ListJournalEntries(context.Context, string, *JournalCursor, int) ([]JournalEntry, error)
 	CreateJournal(
 		context.Context, string, string, string, string, time.Time, string, []JournalLine,
@@ -145,27 +160,14 @@ func (service *Service) ListAccounts(
 	companyID string,
 	query AccountQuery,
 ) (AccountPage, error) {
-	if _, err := uuid.Parse(companyID); err != nil {
+	if query.Page.Limit < 1 || query.Page.Limit > maxAccountPageLimit {
 		return AccountPage{}, ErrInvalidRequest
 	}
-	if query.Page.Limit < 1 || query.Page.Limit > httpapi.MaxPageLimit {
-		return AccountPage{}, ErrInvalidRequest
-	}
-	search := strings.TrimSpace(query.Search)
-	if !utf8.ValidString(search) || strings.ContainsRune(search, '\x00') ||
-		utf8.RuneCountInString(search) > 100 {
-		return AccountPage{}, ErrInvalidRequest
-	}
-	accountType := strings.TrimSpace(strings.ToLower(query.Type))
-	if accountType != "" && !validAccountType(accountType) {
-		return AccountPage{}, ErrInvalidRequest
-	}
-	status := strings.TrimSpace(strings.ToLower(query.Status))
-	if status == "" {
-		status = "active"
-	}
-	if status != "active" && status != "inactive" && status != "all" {
-		return AccountPage{}, ErrInvalidRequest
+	search, accountType, status, err := normalizeAccountFilters(
+		companyID, query.Search, query.Type, query.Status,
+	)
+	if err != nil {
+		return AccountPage{}, err
 	}
 	cursor, err := decodeAccountCursor(query.Page.Cursor, search, accountType, status)
 	if err != nil {
@@ -181,15 +183,50 @@ func (service *Service) ListAccounts(
 	if err != nil {
 		return AccountPage{}, err
 	}
-	page, err := httpapi.NewPage(accounts, query.Page.Limit, func(account Account) string {
-		return encodeCursor(AccountCursor{
-			Code: account.Code, ID: account.ID, Search: search, Type: accountType, Status: status,
+	pageItems := accounts
+	var nextCursor *string
+	if len(accounts) > query.Page.Limit {
+		pageItems = accounts[:query.Page.Limit]
+		lastAccount := pageItems[len(pageItems)-1]
+		cursor := encodeCursor(AccountCursor{
+			Code: lastAccount.Code, ID: lastAccount.ID,
+			Search: search, Type: accountType, Status: status,
 		})
-	})
-	if err != nil {
-		return AccountPage{}, err
+		nextCursor = &cursor
 	}
-	return AccountPage{Items: page.Items, Page: page.Page, BaseCurrency: baseCurrency}, nil
+	if pageItems == nil {
+		pageItems = []Account{}
+	}
+	return AccountPage{
+		Items:        pageItems,
+		Page:         httpapi.PageInfo{Limit: query.Page.Limit, NextCursor: nextCursor},
+		BaseCurrency: baseCurrency,
+	}, nil
+}
+
+func normalizeAccountFilters(
+	companyID, search, accountType, status string,
+) (string, string, string, error) {
+	if _, err := uuid.Parse(companyID); err != nil {
+		return "", "", "", ErrInvalidRequest
+	}
+	search = strings.TrimSpace(search)
+	if !utf8.ValidString(search) || strings.ContainsRune(search, '\x00') ||
+		utf8.RuneCountInString(search) > 100 {
+		return "", "", "", ErrInvalidRequest
+	}
+	accountType = strings.TrimSpace(strings.ToLower(accountType))
+	if accountType != "" && !validAccountType(accountType) {
+		return "", "", "", ErrInvalidRequest
+	}
+	status = strings.TrimSpace(strings.ToLower(status))
+	if status == "" {
+		status = "active"
+	}
+	if status != "active" && status != "inactive" && status != "all" {
+		return "", "", "", ErrInvalidRequest
+	}
+	return search, accountType, status, nil
 }
 
 func (service *Service) ListJournalEntries(

@@ -742,7 +742,7 @@ paths:
       security: [{ accessCookie: [] }]
       parameters:
         - $ref: "#/components/parameters/CompanyID"
-        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+        - { name: limit, in: query, description: Maximum 200 accounts per cursor page., schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
         - { name: cursor, in: query, schema: { type: string, maxLength: 2048 } }
         - { name: search, in: query, description: Case-insensitive match against account code or name., schema: { type: string, maxLength: 100 } }
         - { name: type, in: query, schema: { type: string, enum: [asset, liability, equity, income, expense] } }
@@ -756,6 +756,40 @@ paths:
         "400": { $ref: "#/components/responses/Problem" }
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
+  /api/v1/companies/{companyID}/accounts/export:
+    get:
+      operationId: exportCompanyAccounts
+      summary: Export a company's chart of accounts
+      description: Exports all matching accounts, not only the current page. Exports are limited to 10,000 rows and require a reason that is recorded in the company audit log.
+      tags: [Accounting]
+      security: [{ accessCookie: [] }]
+      parameters:
+        - $ref: "#/components/parameters/CompanyID"
+        - { name: format, in: query, required: true, schema: { type: string, enum: [csv, xlsx] } }
+        - name: X-Export-Reason
+          in: header
+          required: true
+          description: A short business reason recorded with the export audit event.
+          schema: { type: string, minLength: 3, maxLength: 500 }
+        - { name: search, in: query, description: Case-insensitive match against account code or name., schema: { type: string, maxLength: 100 } }
+        - { name: type, in: query, schema: { type: string, enum: [asset, liability, equity, income, expense] } }
+        - { name: status, in: query, description: Defaults to active accounts., schema: { type: string, enum: [active, inactive, all], default: active } }
+      responses:
+        "200":
+          description: The filtered account export.
+          headers:
+            Content-Disposition:
+              schema: { type: string }
+          content:
+            text/csv:
+              schema: { type: string, format: binary }
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema: { type: string, format: binary }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "413": { $ref: "#/components/responses/Problem" }
   /api/v1/companies/{companyID}/journal-entries:
     get:
       operationId: listCompanyJournalEntries
