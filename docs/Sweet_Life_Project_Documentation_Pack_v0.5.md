@@ -1396,8 +1396,8 @@ Negative stock attempts, large or unusual expenses, stock adjustments, agent bal
 ### 9.1 Authentication and secrets
 
 - Passwords use Argon2id with bounded verification parameters. Accept passphrases and spaces; require 15–128 Unicode code points without arbitrary composition rules; screen new passwords against a breached-password source that does not disclose the password to a third party.
-- Short-lived access tokens and rotating refresh tokens; tokens stored in the device keychain on mobile.
-- Two-factor authentication for Owner and Manager (FR-AUT-02).
+- Short-lived access tokens and rotating refresh tokens; persist only token hashes in PostgreSQL and store mobile tokens in the device keychain.
+- Two-factor authentication for Owner and Manager (FR-AUT-02); encrypt TOTP secrets at rest using a server-held key.
 - Google OAuth is an optional sign-in method, enabled only when server-side client credentials are configured. Require Google's verified-email claim; link only to an existing account or a valid invitation, and never assign roles through OAuth.
 - New staff accounts are created from company invitations. Public sign-up cannot create a company, Owner, or SuperAdmin account.
 - Transactional email is sent server-side through EKDSend's unified `/api/v1/send` endpoint. Keep `EKDSEND_API_KEY` in server environment or a secret store; never expose it to browser code or log credentials, reset links, or provider response bodies.

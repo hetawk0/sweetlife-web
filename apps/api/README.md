@@ -20,7 +20,7 @@ The shared query parser and page response types are in `internal/httpapi/paginat
 - `GET /api/v1/healthz`: process liveness; does not depend on database availability.
 - `GET /api/v1/readyz`: database readiness; returns 503 while PostgreSQL is unconfigured or unavailable.
 
-Authentication and company-management routes are not exposed yet. Argon2id password hashing, the initial session/invitation/OAuth schema, and a tested company-role permission matrix are foundations only. Login, invite acceptance, Google OAuth, MFA, refresh-token rotation, password reset, and route-level authorization still need complete implementations and integration tests before protected business routes are added.
+Authentication and company-management routes are not exposed yet. Argon2id password hashing, TOTP verification and encrypted-secret helpers, the initial session/invitation/OAuth schema, and a tested company-role permission matrix are foundations only. Login, invite acceptance, Google OAuth, MFA enrollment/challenges, refresh-token rotation, password reset, and route-level authorization still need complete implementations and integration tests before protected business routes are added.
 
 ## Transactional email
 
