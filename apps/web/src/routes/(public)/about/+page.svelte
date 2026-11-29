@@ -102,10 +102,10 @@
 			<div class="mx-auto grid max-w-7xl gap-6 px-5 py-10 sm:px-8 sm:py-12 md:grid-cols-[0.8fr_1.2fr] md:items-center">
 				<div>
 					<p class="mb-2 text-xs font-bold tracking-[0.14em] text-sl-leaf-deep">ABOUT THE GROUP</p>
-					<h2 class="mb-2 text-2xl font-bold tracking-tight">Water bookkeeping is the priority.</h2>
+					<h2 class="mb-2 text-2xl font-bold tracking-tight">Supporting our mineral water operations</h2>
 					<p class="text-sm leading-6 text-text-muted">
-						Sweet Life Group of Company also includes Sweet Life Cargo. Cargo details are informational here;
-						cargo operations are outside this bookkeeping MVP.
+						The operations platform is being developed to support Sweet Life Mineral Water. Learn more about
+						Sweet Life Cargo and its sea and air shipping services below.
 					</p>
 				</div>
 				<div class="rounded-xl border border-border bg-bg p-5">

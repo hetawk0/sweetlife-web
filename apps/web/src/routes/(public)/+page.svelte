@@ -121,10 +121,11 @@
 		<div class="mb-8 max-w-2xl">
 			<p class="mb-2 text-xs font-bold tracking-[0.14em] text-sl-leaf-deep">THE GROUP</p>
 			<h2 id="businesses-title" class="mb-3 text-3xl font-bold tracking-tight sm:text-4xl">
-				Two distinct businesses
+				Meet the businesses behind Sweet Life
 			</h2>
 			<p class="m-0 text-sm leading-6 text-text-muted sm:text-base">
-				Each business has its own focus. Current service availability and commercial details should be confirmed directly.
+				Explore Sweet Life Mineral Water and Sweet Life Cargo, two parts of the group with different areas of focus.
+				Please confirm current service availability and commercial details with our team.
 			</p>
 		</div>
 		<div class="grid gap-5 md:grid-cols-2">
