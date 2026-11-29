@@ -19,9 +19,9 @@
 <main id="main">
 	<section class="bg-nav-bg text-white">
 		<div class="mx-auto max-w-7xl px-5 py-14 sm:px-8 sm:py-20">
-			<p class="mb-3 text-xs font-bold tracking-[0.18em] text-sl-sky">WHAT WE DO</p>
+			<p class="mb-3 text-xs font-bold tracking-[0.18em] text-white">WHAT WE DO</p>
 			<h1 class="mb-4 max-w-3xl text-4xl font-bold tracking-tight sm:text-5xl">Services across water and cargo</h1>
-			<p class="m-0 max-w-2xl text-base leading-7 text-white/80">
+			<p class="m-0 max-w-2xl text-base leading-7 text-white/95">
 				Sweet Life Group of Company brings together Sweet Life Mineral Water and Sweet Life Cargo. Contact and service details will be updated as they are confirmed.
 			</p>
 		</div>

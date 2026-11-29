@@ -49,20 +49,20 @@
 			<div class="absolute inset-0 -z-10 bg-gradient-to-br from-sl-navy via-[#0d4c96] to-sl-water opacity-90"></div>
 			<div class="mx-auto grid max-w-7xl gap-10 px-5 py-16 sm:px-8 sm:py-24 lg:grid-cols-[1.2fr_0.8fr] lg:items-center">
 				<div>
-					<p class="mb-4 text-xs font-bold tracking-[0.18em] text-sl-sky">SWEET LIFE MINERAL WATER</p>
+					<p class="mb-4 text-xs font-bold tracking-[0.18em] text-white">SWEET LIFE GROUP OF COMPANY</p>
 					<h1 class="mb-5 max-w-3xl text-4xl font-bold tracking-tight sm:text-5xl lg:text-6xl">
-						Clear books for the work that keeps business moving.
+						Mineral water and cargo, under one group.
 					</h1>
-					<p class="max-w-2xl text-base leading-7 text-white/85 sm:text-lg">
-						The primary focus of Sweet Life's platform is bookkeeping for the mineral water business,
-						connected to the operational records that explain the numbers.
+					<p class="max-w-2xl text-base leading-7 text-white/95 sm:text-lg">
+						Sweet Life Group of Company brings together Sweet Life Mineral Water and Sweet Life Cargo.
+						The operations platform is being developed first around the mineral water business.
 					</p>
 				</div>
 
 				<div class="rounded-2xl border border-white/20 bg-white/10 p-6 shadow-xl backdrop-blur-sm sm:p-8">
-					<p class="mb-2 text-xs font-bold tracking-[0.14em] text-sl-sky">WATER OPERATIONS &amp; BOOKKEEPING</p>
+					<p class="mb-2 text-xs font-bold tracking-[0.14em] text-white">WATER OPERATIONS &amp; BOOKKEEPING</p>
 					<h2 class="mb-3 text-2xl font-bold">Designed around daily records</h2>
-					<p class="mb-6 text-sm leading-6 text-white/80">
+					<p class="mb-6 text-sm leading-6 text-white/95">
 						Connect the work on the ground with the books the owner needs to review.
 					</p>
 					<ul class="grid gap-3 sm:grid-cols-2" aria-label="Water business workflows">

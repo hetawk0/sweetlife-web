@@ -54,40 +54,65 @@
 		<div class="absolute inset-0 -z-10 bg-gradient-to-br from-sl-navy via-[#0d4c96] to-sl-water opacity-90"></div>
 		<div class="mx-auto grid max-w-7xl gap-10 px-5 py-16 sm:px-8 sm:py-24 lg:grid-cols-[1.2fr_0.8fr] lg:items-center">
 			<div>
-				<p class="mb-4 text-xs font-bold tracking-[0.18em] text-sl-sky">SWEET LIFE GROUP OF COMPANY</p>
+				<p class="mb-4 text-xs font-bold tracking-[0.18em] text-white">SWEET LIFE GROUP OF COMPANY</p>
 				<h1 class="mb-5 max-w-3xl text-4xl font-bold tracking-tight sm:text-5xl lg:text-6xl">
-					Two businesses, one group.
+					Mineral water and cargo, together.
 				</h1>
 				<p class="max-w-2xl text-base leading-7 text-white/85 sm:text-lg">
-					Sweet Life Group of Company brings together Sweet Life Mineral Water and Sweet Life Cargo.
-					Each business has its own focus, with one shared group identity.
+					Meet Sweet Life Mineral Water and Sweet Life Cargo: two distinct businesses within one group.
+					Explore what each does and confirm current service details directly.
 				</p>
 				<div class="mt-8 flex flex-wrap gap-3">
 					<a href="/services" class="rounded-lg bg-white px-5 py-3 font-semibold text-sl-navy hover:bg-white/90">
-						Explore our services
+						Explore our businesses
 					</a>
-					<a href="/about" class="rounded-lg border border-white/50 px-5 py-3 font-semibold text-white hover:bg-white/10">
-						About the group
+					<a href="/about" class="rounded-lg border border-white/60 px-5 py-3 font-semibold text-white hover:bg-white/10">
+						About Sweet Life
 					</a>
 				</div>
 			</div>
 
 			<div class="grid gap-3 rounded-2xl border border-white/20 bg-white/10 p-5 shadow-xl backdrop-blur-sm sm:p-7">
-				<p class="mb-1 text-xs font-bold tracking-[0.14em] text-sl-sky">OUR BUSINESSES</p>
-				<article class="rounded-xl border border-white/15 bg-white/10 p-5">
-					<p class="mb-1 text-xs font-bold tracking-wider text-sl-sky">MINERAL WATER</p>
-					<h2 class="mb-2 text-xl font-bold">Sweet Life Mineral Water</h2>
-					<p class="m-0 text-sm leading-6 text-white/80">
-						The group's primary business focus for its current operations platform.
-					</p>
+				<p class="mb-1 text-xs font-bold tracking-[0.14em] text-white">OUR BUSINESSES</p>
+				<article class="grid grid-cols-[5.5rem_minmax(0,1fr)] items-center gap-4 rounded-xl border border-white/20 bg-white/10 p-3">
+					<img
+						src="/images/water-glass-close-up.jpg"
+						alt=""
+						width="1920"
+						height="1920"
+						loading="eager"
+						decoding="async"
+						class="h-24 w-full rounded-lg object-cover"
+					/>
+					<div>
+						<p class="mb-1 text-xs font-bold tracking-wider text-white">MINERAL WATER</p>
+						<h2 class="mb-1 text-lg font-bold leading-tight">Sweet Life Mineral Water</h2>
+						<p class="m-0 text-sm leading-5 text-white/95">
+							The group's primary focus for its operations platform.
+						</p>
+					</div>
 				</article>
-				<article class="rounded-xl border border-white/15 bg-white/10 p-5">
-					<p class="mb-1 text-xs font-bold tracking-wider text-sl-sky">SHIPPING</p>
-					<h2 class="mb-2 text-xl font-bold">Sweet Life Cargo</h2>
-					<p class="m-0 text-sm leading-6 text-white/80">
-						Sea and air shipping from China to Liberia and Ghana. Confirm current availability and details with the team.
-					</p>
+				<article class="grid grid-cols-[5.5rem_minmax(0,1fr)] items-center gap-4 rounded-xl border border-white/20 bg-white/10 p-3">
+					<img
+						src="/images/warehouse-cartons.jpg"
+						alt=""
+						width="1920"
+						height="814"
+						loading="eager"
+						decoding="async"
+						class="h-24 w-full rounded-lg object-cover"
+					/>
+					<div>
+						<p class="mb-1 text-xs font-bold tracking-wider text-white">SHIPPING</p>
+						<h2 class="mb-1 text-lg font-bold leading-tight">Sweet Life Cargo</h2>
+						<p class="m-0 text-sm leading-5 text-white/95">
+							Sea and air shipping from China to Liberia and Ghana. Confirm current availability and details with the team.
+						</p>
+					</div>
 				</article>
+				<p class="m-0 text-xs leading-5 text-white/90">
+					Photos are illustrative; they do not represent confirmed Sweet Life products, facilities or partners.
+				</p>
 			</div>
 		</div>
 	</section>
@@ -99,7 +124,7 @@
 				Two distinct businesses
 			</h2>
 			<p class="m-0 text-sm leading-6 text-text-muted sm:text-base">
-				Our public information is being expanded. Service availability, commercial terms and contact details will be published when confirmed.
+				Each business has its own focus. Current service availability and commercial details should be confirmed directly.
 			</p>
 		</div>
 		<div class="grid gap-5 md:grid-cols-2">
@@ -159,12 +184,12 @@
 	<section class="border-y border-border bg-surface">
 		<div class="mx-auto flex max-w-7xl flex-col gap-5 px-5 py-10 sm:px-8 sm:py-12 md:flex-row md:items-center md:justify-between">
 			<div>
-				<p class="mb-2 text-xs font-bold tracking-[0.14em] text-sl-leaf-deep">CONTACT</p>
-				<h2 class="mb-1 text-2xl font-bold">Need current service details?</h2>
-				<p class="m-0 text-sm text-text-muted">Public contact channels are being added.</p>
+				<p class="mb-2 text-xs font-bold tracking-[0.14em] text-sl-leaf-deep">EXPLORE SWEET LIFE</p>
+				<h2 class="mb-1 text-2xl font-bold">Learn more about our businesses.</h2>
+				<p class="m-0 text-sm text-text-muted">View the services page for current company information.</p>
 			</div>
-			<a href="/contact" class="inline-flex min-h-11 items-center justify-center rounded-lg bg-primary px-5 font-semibold text-on-primary hover:opacity-90">
-				View contact information
+			<a href="/services" class="inline-flex min-h-11 items-center justify-center rounded-lg bg-primary px-5 font-semibold text-on-primary hover:opacity-90">
+				Explore services
 			</a>
 		</div>
 	</section>

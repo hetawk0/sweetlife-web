@@ -15,10 +15,13 @@
 <div class="min-h-screen bg-bg font-sans text-text">
 	<header class="border-b border-border bg-surface">
 		<div class="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-5 py-4 sm:px-8">
-			<a href="/" class="flex min-w-0 items-center gap-3" aria-label="Sweet Life home">
-				<img src={logoUrl} alt="Sweet Life Group of Company" class="h-12 w-36 object-contain" />
-				<span class="hidden border-l border-border pl-3 text-xs font-semibold text-text-muted sm:block">
-					Group of Company
+			<a href="/" class="flex min-w-0 items-center gap-3" aria-label="Sweet Life Group of Company home">
+				<img src={logoUrl} alt="" class="h-10 w-20 object-contain sm:h-12 sm:w-24" />
+				<span class="grid gap-0.5 border-l border-border pl-3 leading-tight">
+					<strong class="text-sm font-bold text-text">Sweet Life</strong>
+					<span class="text-[0.65rem] font-semibold tracking-[0.12em] text-text-muted">
+						Group of Company
+					</span>
 				</span>
 			</a>
 			<nav aria-label="Main navigation" class="flex flex-wrap items-center gap-3 sm:gap-6">

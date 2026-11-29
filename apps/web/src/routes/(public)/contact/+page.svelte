@@ -19,9 +19,9 @@
 <main id="main">
 	<section class="bg-nav-bg text-white">
 		<div class="mx-auto max-w-7xl px-5 py-14 sm:px-8 sm:py-20">
-			<p class="mb-3 text-xs font-bold tracking-[0.18em] text-sl-sky">GET IN TOUCH</p>
+			<p class="mb-3 text-xs font-bold tracking-[0.18em] text-white">GET IN TOUCH</p>
 			<h1 class="mb-4 text-4xl font-bold tracking-tight sm:text-5xl">Contact Sweet Life</h1>
-			<p class="m-0 max-w-2xl text-base leading-7 text-white/80">
+			<p class="m-0 max-w-2xl text-base leading-7 text-white/95">
 				Verified public contact details are being prepared. Please check back for the correct email, phone and office locations.
 			</p>
 		</div>

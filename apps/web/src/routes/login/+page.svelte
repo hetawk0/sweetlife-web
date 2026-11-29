@@ -156,7 +156,7 @@
 			<div class="mb-10 grid h-28 w-72 place-items-center rounded-2xl bg-white p-3">
 				<img src={logoUrl} alt="Sweet Life Group of Company" class="h-full w-full object-contain" />
 			</div>
-			<p class="mb-3 text-xs font-bold tracking-[0.18em] text-sl-sky">SWEET LIFE GROUP OF COMPANY</p>
+			<p class="mb-3 text-xs font-bold tracking-[0.18em] text-white">SWEET LIFE GROUP OF COMPANY</p>
 			<h1 class="mb-4 text-4xl font-bold tracking-tight">One trusted place for your business.</h1>
 			<p class="max-w-lg text-sm leading-7 text-white/75">
 				Sign in to manage your company workspace, team access and business operations.
