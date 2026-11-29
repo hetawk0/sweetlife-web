@@ -295,7 +295,7 @@ func (handler *HTTPHandler) requestPasswordReset(w http.ResponseWriter, r *http.
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	httpapi.WriteJSON(w, http.StatusAccepted, map[string]string{
-		"message": "If an active account matches that email, a reset link has been sent.",
+		"message": "If an active account matches that email, reset instructions will be sent. Check your inbox and spam folder.",
 	})
 }
 

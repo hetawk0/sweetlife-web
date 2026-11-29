@@ -147,6 +147,16 @@ func (repo *Repository) claim(ctx context.Context, limit int) ([]queuedEmail, er
 	}
 	defer rollback(ctx, tx)
 
+	if _, err := tx.Exec(ctx, `
+		UPDATE email_outbox
+		SET status = 'failed', locked_at = NULL,
+		    last_error = 'password reset expired before email delivery'
+		WHERE template_key = 'password_reset' AND status = 'pending'
+		  AND created_at <= now() - interval '30 minutes'
+	`); err != nil {
+		return nil, fmt.Errorf("expire stale password reset emails: %w", err)
+	}
+
 	rows, err := tx.Query(ctx, `
 		WITH candidates AS (
 			SELECT id
@@ -155,7 +165,11 @@ func (repo *Repository) claim(ctx context.Context, limit int) ([]queuedEmail, er
 				(status IN ('pending', 'failed') AND available_at <= now())
 				OR (status = 'processing' AND locked_at < now() - interval '5 minutes')
 			)
-			ORDER BY available_at, created_at, id
+			  AND (template_key <> 'password_reset' OR created_at > now() - interval '30 minutes')
+			ORDER BY
+				CASE WHEN template_key = 'password_reset' THEN 0 ELSE 1 END,
+				CASE WHEN template_key = 'password_reset' THEN created_at END DESC,
+				available_at, created_at, id
 			LIMIT $2
 			FOR UPDATE SKIP LOCKED
 		)

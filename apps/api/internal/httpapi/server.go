@@ -1,12 +1,16 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"strings"
 	"time"
 )
+
+const mutationDispatchTimeout = 8 * time.Second
 
 type Database interface {
 	Ping(context.Context) error
@@ -56,38 +60,83 @@ func mutationDispatchMiddleware(next http.Handler, dispatch func(context.Context
 			return
 		}
 
-		response := &mutationResponseWriter{ResponseWriter: w}
+		response := newMutationResponseWriter(w)
 		next.ServeHTTP(response, r)
 		if response.statusCode != 0 && (response.statusCode < http.StatusOK || response.statusCode >= http.StatusMultipleChoices) {
+			if err := response.flush(); err != nil {
+				slog.Error("API mutation response flush failed", "request_id", requestID(r), "error", err)
+			}
 			return
 		}
-		if err := dispatch(r.Context()); err != nil {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), mutationDispatchTimeout)
+		defer cancel()
+		if err := dispatch(ctx); err != nil {
 			slog.Error("API-triggered notification dispatch failed", "request_id", requestID(r), "error", err)
+		}
+		if err := response.flush(); err != nil {
+			slog.Error("API mutation response flush failed", "request_id", requestID(r), "error", err)
 		}
 	})
 }
 
 type mutationResponseWriter struct {
 	http.ResponseWriter
+	header     http.Header
 	statusCode int
+	body       bytes.Buffer
+}
+
+func newMutationResponseWriter(writer http.ResponseWriter) *mutationResponseWriter {
+	header := make(http.Header)
+	for key, values := range writer.Header() {
+		header[key] = append([]string(nil), values...)
+	}
+	return &mutationResponseWriter{ResponseWriter: writer, header: header}
+}
+
+func (w *mutationResponseWriter) Header() http.Header {
+	return w.header
 }
 
 func (w *mutationResponseWriter) WriteHeader(statusCode int) {
-	if w.statusCode == 0 {
-		w.statusCode = statusCode
+	if w.statusCode != 0 {
+		return
 	}
-	w.ResponseWriter.WriteHeader(statusCode)
+	w.statusCode = statusCode
 }
 
 func (w *mutationResponseWriter) Write(body []byte) (int, error) {
 	if w.statusCode == 0 {
-		w.WriteHeader(http.StatusOK)
+		w.statusCode = http.StatusOK
 	}
-	return w.ResponseWriter.Write(body)
+	return w.body.Write(body)
 }
 
 func (w *mutationResponseWriter) Unwrap() http.ResponseWriter {
 	return w.ResponseWriter
+}
+
+func (w *mutationResponseWriter) flush() error {
+	destination := w.ResponseWriter.Header()
+	for key := range destination {
+		delete(destination, key)
+	}
+	for key, values := range w.header {
+		destination[key] = append([]string(nil), values...)
+	}
+	statusCode := w.statusCode
+	if statusCode == 0 {
+		statusCode = http.StatusOK
+	}
+	w.ResponseWriter.WriteHeader(statusCode)
+	if w.body.Len() == 0 {
+		return nil
+	}
+	_, err := w.ResponseWriter.Write(w.body.Bytes())
+	if err != nil {
+		return errors.New("write buffered API mutation response")
+	}
+	return nil
 }
 
 func isAPIWrite(r *http.Request) bool {

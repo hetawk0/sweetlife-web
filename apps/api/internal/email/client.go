@@ -77,8 +77,8 @@ func NewClient(cfg Config, httpClient *http.Client) (*Client, error) {
 		return nil, errors.New("invalid EKDSend API key configuration")
 	}
 
-	from := strings.TrimSpace(cfg.From)
-	if err := validateAddress(from); err != nil {
+	from, err := canonicalAddress(strings.TrimSpace(cfg.From))
+	if err != nil {
 		return nil, fmt.Errorf("invalid EKDSend sender address: %w", err)
 	}
 
@@ -133,7 +133,7 @@ func (c *Client) Send(ctx context.Context, message Message) (Receipt, error) {
 		To             []string `json:"to"`
 		From           string   `json:"from"`
 		Subject        string   `json:"subject"`
-		HTML           string   `json:"html,omitempty"`
+		Body           string   `json:"body,omitempty"`
 		Text           string   `json:"text,omitempty"`
 		Tags           []string `json:"tags,omitempty"`
 		IdempotencyKey string   `json:"idempotencyKey,omitempty"`
@@ -142,7 +142,7 @@ func (c *Client) Send(ctx context.Context, message Message) (Receipt, error) {
 		To:             message.To,
 		From:           c.from,
 		Subject:        message.Subject,
-		HTML:           message.HTML,
+		Body:           message.HTML,
 		Text:           message.Text,
 		Tags:           message.Tags,
 		IdempotencyKey: message.IdempotencyKey,
@@ -188,22 +188,33 @@ func (c *Client) Send(ctx context.Context, message Message) (Receipt, error) {
 		Status    string `json:"status"`
 		QueuedAt  string `json:"queuedAt"`
 		CreatedAt string `json:"createdAt"`
+		Success   *bool  `json:"success"`
 	}
 	if err := json.Unmarshal(responseBody, &result); err != nil {
 		return Receipt{}, fmt.Errorf("decode EKDSend response: %w", err)
+	}
+	if result.Success != nil && !*result.Success {
+		return Receipt{}, errors.New("EKDSend did not accept the email")
 	}
 	id := result.ID
 	if id == "" {
 		id = result.MessageID
 	}
-	if id == "" || result.Status == "" {
-		return Receipt{}, errors.New("EKDSend response is missing the message ID or status")
+	if id == "" {
+		return Receipt{}, errors.New("EKDSend response is missing the message ID")
+	}
+	status := result.Status
+	if status == "" {
+		if result.Success == nil {
+			return Receipt{}, errors.New("EKDSend response is missing the message status")
+		}
+		status = "queued"
 	}
 	queuedAt := result.QueuedAt
 	if queuedAt == "" {
 		queuedAt = result.CreatedAt
 	}
-	return Receipt{ID: id, Status: result.Status, QueuedAt: queuedAt}, nil
+	return Receipt{ID: id, Status: status, QueuedAt: queuedAt}, nil
 }
 
 func validateMessage(message Message) error {
@@ -245,17 +256,22 @@ func validateMessage(message Message) error {
 }
 
 func validateAddress(value string) error {
+	_, err := canonicalAddress(value)
+	return err
+}
+
+func canonicalAddress(value string) (string, error) {
 	if value == "" || strings.ContainsAny(value, "\r\n") {
-		return errors.New("address is required")
+		return "", errors.New("address is required")
 	}
 	parsed, err := mail.ParseAddress(value)
 	if err != nil {
-		return errors.New("address is invalid")
+		return "", errors.New("address is invalid")
 	}
 	if parsed.Address == "" {
-		return errors.New("address is invalid")
+		return "", errors.New("address is invalid")
 	}
-	return nil
+	return parsed.Address, nil
 }
 
 func isLoopback(host string) bool {

@@ -57,9 +57,10 @@ func Run() error {
 	}
 	if cfg.EKDSendAPIKey != "" {
 		emailClient, err = email.NewClient(email.Config{
-			APIKey: cfg.EKDSendAPIKey,
-			APIURL: cfg.EKDSendAPIURL,
-			From:   cfg.EKDSendFrom,
+			APIKey:  cfg.EKDSendAPIKey,
+			APIURL:  cfg.EKDSendAPIURL,
+			From:    cfg.EKDSendFrom,
+			Timeout: 6 * time.Second,
 		}, nil)
 		if err != nil {
 			return err

@@ -20,11 +20,11 @@ The shared query parser and page response types are in `internal/httpapi/paginat
 - `GET /api/v1/healthz`: process liveness; does not depend on database availability.
 - `GET /api/v1/readyz`: database readiness; returns 503 while PostgreSQL is unconfigured or unavailable.
 
-Authentication and company-management routes are not exposed yet. Argon2id password hashing, TOTP verification and encrypted-secret helpers, the initial session/invitation/OAuth schema, and a tested company-role permission matrix are foundations only. Login, invite acceptance, Google OAuth, MFA enrollment/challenges, refresh-token rotation, password reset, and route-level authorization still need complete implementations and integration tests before protected business routes are added.
+Authentication and company-management routes are exposed for the account and membership flows described in the OpenAPI contract. Business-resource endpoints remain on the roadmap and must have their contracts and authorization implemented before being exposed.
 
 ## Transactional email
 
-The internal EKDSend client follows the Group's existing `/api/v1/send` integrations. It sends from the Go server only, uses the `EKDSEND_API_KEY` secret, and never logs provider response bodies or credentials. Set `EKDSEND_FROM` to a verified Sweet Life sender address; `EMAIL_FROM` is accepted as a compatibility fallback. `EKDSEND_API_URL` defaults to `https://es.ekddigital.com/api/v1`. Email workflows are not active until their authentication routes are implemented and the service is configured.
+The internal EKDSend client follows the Group's existing `/api/v1/send` integration: HTML content uses the `body` field, and successful responses include `success` and `messageId`. It sends from the Go server only, normalizes display-name senders to a bare address, uses the `EKDSEND_API_KEY` secret, and never logs provider response bodies or credentials. Set `EKDSEND_FROM` to a verified Sweet Life sender address; `EMAIL_FROM` is accepted as a compatibility fallback. `EKDSEND_API_URL` defaults to `https://es.ekddigital.com/api/v1`. Outbox messages are dispatched in a bounded pass during API write requests; there is no separate or continuous worker, so retryable failures retry on later API writes and reset emails older than 30 minutes are discarded.
 
 Build the frontend and Go server together from the repository root with `npm run build`. The static assets are emitted under `internal/website/public/` and embedded in `bin/sweetlife`. Start the service with `npm run dev:api` during local development or `./bin/sweetlife` after a production build.
 

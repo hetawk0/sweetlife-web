@@ -28,12 +28,16 @@ func TestSendUsesEKDSendUnifiedEndpoint(t *testing.T) {
 		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
 			t.Errorf("decode request: %v", err)
 		}
-		if payload["type"] != "email" || payload["from"] != "Sweet Life <mail@example.com>" ||
-			payload["subject"] != "Reset your password" || payload["idempotencyKey"] != "reset-123" {
+		if payload["type"] != "email" || payload["from"] != "mail@example.com" ||
+			payload["subject"] != "Reset your password" || payload["idempotencyKey"] != "reset-123" ||
+			payload["body"] != "<p>Use your secure reset link.</p>" || payload["text"] != "Use your secure reset link." {
 			t.Errorf("unexpected request payload: %#v", payload)
 		}
+		if _, ok := payload["html"]; ok {
+			t.Error("EKDSend HTML content must use the body field")
+		}
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"id":"message-123","status":"QUEUED","createdAt":"2026-11-29T00:00:00Z"}`))
+		_, _ = w.Write([]byte(`{"success":true,"messageId":"message-123","type":"email","queuedAt":"2026-11-29T00:00:00Z"}`))
 	}))
 	defer server.Close()
 
@@ -56,7 +60,7 @@ func TestSendUsesEKDSendUnifiedEndpoint(t *testing.T) {
 	if err != nil {
 		t.Fatalf("send email: %v", err)
 	}
-	if receipt.ID != "message-123" || receipt.Status != "QUEUED" || receipt.QueuedAt == "" {
+	if receipt.ID != "message-123" || receipt.Status != "queued" || receipt.QueuedAt == "" {
 		t.Fatalf("unexpected receipt: %#v", receipt)
 	}
 }

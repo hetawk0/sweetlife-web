@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -154,29 +155,42 @@ func TestCompanyHandlerReceivesVersionedCompanyPath(t *testing.T) {
 
 func TestMutationHookRunsOnlyAfterAPIWriteRequests(t *testing.T) {
 	var dispatches int
+	response := &commitTrackingResponseWriter{header: make(http.Header)}
+	requestContext, cancelRequest := context.WithCancel(context.Background())
+	defer cancelRequest()
 	authHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/v1/auth/sessions" {
 			http.NotFound(w, r)
 			return
 		}
-		w.WriteHeader(http.StatusNoContent)
+		w.Header().Set("X-Reset-Queued", "true")
+		w.WriteHeader(http.StatusAccepted)
+		_, _ = w.Write([]byte("accepted"))
+		cancelRequest()
 	})
 	site := website.NewWithFS(fstest.MapFS{
 		"pages/index.html": &fstest.MapFile{Data: []byte("<html>Sweet Life</html>")},
 	})
 	server := NewServer(nil, site, APIHandlers{
 		Auth: authHandler,
-		AfterMutation: func(context.Context) error {
+		AfterMutation: func(ctx context.Context) error {
+			if response.statusCode != 0 || response.body.Len() != 0 {
+				t.Error("API mutation response was written before notification dispatch")
+			}
+			if err := ctx.Err(); err != nil {
+				t.Errorf("notification dispatch context was canceled with the client request: %v", err)
+			}
 			dispatches++
 			return nil
 		},
 	})
 
-	response := httptest.NewRecorder()
-	server.ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/api/v1/auth/sessions", nil))
-	if response.Code != http.StatusNoContent || dispatches != 1 {
+	request := httptest.NewRequest(http.MethodPost, "/api/v1/auth/sessions", nil).WithContext(requestContext)
+	server.ServeHTTP(response, request)
+	if response.statusCode != http.StatusAccepted || response.body.String() != "accepted" ||
+		response.header.Get("X-Reset-Queued") != "true" || dispatches != 1 {
 		t.Fatalf("write request: status=%d dispatches=%d, want status=%d dispatches=1",
-			response.Code, dispatches, http.StatusNoContent)
+			response.statusCode, dispatches, http.StatusAccepted)
 	}
 
 	server.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/api/v1/auth/not-found", nil))
@@ -185,6 +199,29 @@ func TestMutationHookRunsOnlyAfterAPIWriteRequests(t *testing.T) {
 	if dispatches != 1 {
 		t.Fatalf("failed, read, and health requests dispatched %d times, want 1", dispatches)
 	}
+}
+
+type commitTrackingResponseWriter struct {
+	header     http.Header
+	statusCode int
+	body       bytes.Buffer
+}
+
+func (w *commitTrackingResponseWriter) Header() http.Header {
+	return w.header
+}
+
+func (w *commitTrackingResponseWriter) WriteHeader(statusCode int) {
+	if w.statusCode == 0 {
+		w.statusCode = statusCode
+	}
+}
+
+func (w *commitTrackingResponseWriter) Write(body []byte) (int, error) {
+	if w.statusCode == 0 {
+		w.statusCode = http.StatusOK
+	}
+	return w.body.Write(body)
 }
 
 func TestHealthEndpointRejectsUnsupportedMethod(t *testing.T) {

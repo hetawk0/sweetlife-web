@@ -42,7 +42,7 @@
 				password = '';
 				resetComplete = true;
 			} else {
-				message = 'If an active account matches that email, a reset link has been sent.';
+				message = 'If an active account matches that email, reset instructions will be sent. Check your inbox and spam folder.';
 			}
 		} catch {
 			error = 'The request could not be completed. Check your connection and try again.';
