@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: Sweet Life API
   version: 1.0.0
-  description: Versioned API. Identity, business setup, accounting, product catalogue, production, warehouse stock, stock adjustments, and agent stock issue/receipt workflows are implemented. Sales, agent settlement, and related water operations remain in progress.
+  description: Versioned API. Identity, business setup, accounting, product catalogue, company contacts, production, warehouse stock, stock adjustments, and agent stock issue/receipt workflows are implemented. Sales, agent settlement, and related water operations remain in progress.
 servers:
   - url: /
 paths:
@@ -46,6 +46,223 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+  /api/v1/companies/{companyID}/customers:
+    get:
+      operationId: listCompanyCustomers
+      summary: List company customers
+      description: Requires contacts.read. Agents only see customers they created. Results use stable name and ID cursor pagination.
+      tags: [Contacts]
+      security: [{ accessCookie: [] }]
+      parameters:
+        - $ref: "#/components/parameters/CompanyID"
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+        - name: cursor
+          in: query
+          schema: { type: string, maxLength: 2048 }
+        - name: search
+          in: query
+          schema: { type: string, maxLength: 100 }
+        - name: status
+          in: query
+          schema: { type: string, enum: [active, inactive, all], default: active }
+      responses:
+        "200":
+          description: The requested customer page.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ContactPage" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "500": { $ref: "#/components/responses/Problem" }
+    post:
+      operationId: createCompanyCustomer
+      summary: Create a company customer
+      description: Requires contacts.manage. Agent-created customers are visible only to that agent and authorized managers. Writes are audited and idempotent.
+      tags: [Contacts]
+      security: [{ accessCookie: [] }]
+      parameters:
+        - $ref: "#/components/parameters/CompanyID"
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/Origin"
+        - $ref: "#/components/parameters/CSRF"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ContactInput" }
+      responses:
+        "201":
+          description: The customer was created.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Contact" }
+        "200":
+          description: An identical idempotent create was replayed.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Contact" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "500": { $ref: "#/components/responses/Problem" }
+  /api/v1/companies/{companyID}/customers/{contactID}:
+    get:
+      operationId: getCompanyCustomer
+      summary: Get a company customer
+      tags: [Contacts]
+      security: [{ accessCookie: [] }]
+      parameters:
+        - $ref: "#/components/parameters/CompanyID"
+        - $ref: "#/components/parameters/ContactID"
+      responses:
+        "200":
+          description: The requested customer.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Contact" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+    put:
+      operationId: updateCompanyCustomer
+      summary: Update or deactivate a company customer
+      description: Requires contacts.manage. The record is soft-deactivated; it is never deleted.
+      tags: [Contacts]
+      security: [{ accessCookie: [] }]
+      parameters:
+        - $ref: "#/components/parameters/CompanyID"
+        - $ref: "#/components/parameters/ContactID"
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/Origin"
+        - $ref: "#/components/parameters/CSRF"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ContactUpdateInput" }
+      responses:
+        "200":
+          description: The customer was updated or an identical idempotent update was replayed.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Contact" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+  /api/v1/companies/{companyID}/suppliers:
+    get:
+      operationId: listCompanySuppliers
+      summary: List company suppliers
+      description: Requires contacts.read. Results use stable name and ID cursor pagination.
+      tags: [Contacts]
+      security: [{ accessCookie: [] }]
+      parameters:
+        - $ref: "#/components/parameters/CompanyID"
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+        - name: cursor
+          in: query
+          schema: { type: string, maxLength: 2048 }
+        - name: search
+          in: query
+          schema: { type: string, maxLength: 100 }
+        - name: status
+          in: query
+          schema: { type: string, enum: [active, inactive, all], default: active }
+      responses:
+        "200":
+          description: The requested supplier page.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ContactPage" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "500": { $ref: "#/components/responses/Problem" }
+    post:
+      operationId: createCompanySupplier
+      summary: Create a company supplier
+      description: Requires contacts.manage. Writes are audited and idempotent.
+      tags: [Contacts]
+      security: [{ accessCookie: [] }]
+      parameters:
+        - $ref: "#/components/parameters/CompanyID"
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/Origin"
+        - $ref: "#/components/parameters/CSRF"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ContactInput" }
+      responses:
+        "201":
+          description: The supplier was created.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Contact" }
+        "200":
+          description: An identical idempotent create was replayed.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Contact" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+  /api/v1/companies/{companyID}/suppliers/{contactID}:
+    get:
+      operationId: getCompanySupplier
+      summary: Get a company supplier
+      tags: [Contacts]
+      security: [{ accessCookie: [] }]
+      parameters:
+        - $ref: "#/components/parameters/CompanyID"
+        - $ref: "#/components/parameters/ContactID"
+      responses:
+        "200":
+          description: The requested supplier.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Contact" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+    put:
+      operationId: updateCompanySupplier
+      summary: Update or deactivate a company supplier
+      description: Requires contacts.manage. The record is soft-deactivated; it is never deleted.
+      tags: [Contacts]
+      security: [{ accessCookie: [] }]
+      parameters:
+        - $ref: "#/components/parameters/CompanyID"
+        - $ref: "#/components/parameters/ContactID"
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/Origin"
+        - $ref: "#/components/parameters/CSRF"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ContactUpdateInput" }
+      responses:
+        "200":
+          description: The supplier was updated or an identical idempotent update was replayed.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Contact" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
   /api/v1/companies/{companyID}/products:
     get:
       operationId: listCompanyProducts
@@ -1034,6 +1251,45 @@ paths:
         "400": { $ref: "#/components/responses/Problem" }
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
+  /api/v1/auth/system/companies:
+    get:
+      operationId: listSystemCompaniesForAdministration
+      summary: List companies available for Super Admin team administration
+      description: Returns active company identities for membership administration only. Super Admin status does not grant access to company business data.
+      tags: [Company administration]
+      security: [{ accessCookie: [] }]
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+        - { name: cursor, in: query, schema: { type: string, maxLength: 2048 } }
+        - { name: search, in: query, schema: { type: string, maxLength: 100 } }
+      responses:
+        "200":
+          description: A cursor-paginated list of active company identities.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, page]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [companyId, name, baseCurrency]
+                      properties:
+                        companyId: { type: string, format: uuid }
+                        name: { type: string }
+                        baseCurrency: { type: string, enum: [USD, LRD] }
+                  page:
+                    type: object
+                    required: [limit, nextCursor]
+                    properties:
+                      limit: { type: integer, minimum: 1, maximum: 200 }
+                      nextCursor: { type: [string, "null"] }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "500": { $ref: "#/components/responses/Problem" }
   /api/v1/auth/system/business-setup:
     get:
       operationId: getSystemBusinessSetup
@@ -1547,6 +1803,7 @@ paths:
     get:
       operationId: listCompanyMembers
       summary: List company members
+      description: Company owners can manage their company membership. Platform Super Admins may also administer membership but do not thereby gain access to company business data.
       tags: [Company administration]
       security: [{ accessCookie: [] }]
       parameters:
@@ -1565,10 +1822,61 @@ paths:
         "400": { $ref: "#/components/responses/Problem" }
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
+    post:
+      operationId: createCompanyMember
+      summary: Create a company member account directly
+      description: Creates a new account and active company membership. Available to company owners and platform Super Admins; platform status does not grant business-data access. The password is Argon2id-hashed, never returned or emailed. Existing accounts must accept an invitation.
+      tags: [Company administration]
+      security: [{ accessCookie: [] }]
+      parameters:
+        - $ref: "#/components/parameters/CompanyID"
+        - $ref: "#/components/parameters/Origin"
+        - $ref: "#/components/parameters/CSRF"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [fullName, email, role, password, passwordChangeRequired]
+              additionalProperties: false
+              properties:
+                fullName: { type: string, minLength: 1, maxLength: 160 }
+                email: { type: string, format: email, maxLength: 320 }
+                role: { type: string, enum: [owner, manager, accountant, warehouse, agent, viewer] }
+                password: { type: string, minLength: 15, maxLength: 128, writeOnly: true }
+                passwordChangeRequired: { type: boolean, default: true }
+      responses:
+        "201":
+          description: The account and company membership were created and audited.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CompanyMember" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
   /api/v1/companies/{companyID}/members/{userID}:
+    get:
+      operationId: getCompanyMember
+      summary: Get a company member
+      tags: [Company administration]
+      security: [{ accessCookie: [] }]
+      parameters:
+        - $ref: "#/components/parameters/CompanyID"
+        - $ref: "#/components/parameters/UserID"
+      responses:
+        "200":
+          description: A company-scoped member record.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CompanyMember" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
     patch:
       operationId: updateCompanyMember
-      summary: Change a member's company role or status
+      summary: Update a member's profile, company role, or status
       tags: [Company administration]
       security: [{ accessCookie: [] }]
       parameters:
@@ -1585,6 +1893,7 @@ paths:
               minProperties: 1
               additionalProperties: false
               properties:
+                fullName: { type: string, minLength: 1, maxLength: 160 }
                 role: { type: string, enum: [owner, manager, accountant, warehouse, agent, viewer] }
                 status: { type: string, enum: [active, deactivated] }
       responses:
@@ -1598,10 +1907,57 @@ paths:
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
         "409": { $ref: "#/components/responses/Problem" }
+    delete:
+      operationId: deactivateCompanyMember
+      summary: Deactivate a company member
+      description: Soft-deactivates the membership; account and business history are retained. The company must retain an active owner.
+      tags: [Company administration]
+      security: [{ accessCookie: [] }]
+      parameters:
+        - $ref: "#/components/parameters/CompanyID"
+        - $ref: "#/components/parameters/UserID"
+        - $ref: "#/components/parameters/Origin"
+        - $ref: "#/components/parameters/CSRF"
+      responses:
+        "204": { description: The membership was deactivated. }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+  /api/v1/companies/{companyID}/members/{userID}/password:
+    put:
+      operationId: resetCompanyMemberPassword
+      summary: Set a company member password
+      description: Company owners and platform Super Admins can set a new Argon2id-hashed password, optionally require a change at next sign-in, and revoke the member's active sessions. Super Admin status does not grant company business-data access. The password is never returned or emailed.
+      tags: [Company administration]
+      security: [{ accessCookie: [] }]
+      parameters:
+        - $ref: "#/components/parameters/CompanyID"
+        - $ref: "#/components/parameters/UserID"
+        - $ref: "#/components/parameters/Origin"
+        - $ref: "#/components/parameters/CSRF"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password, passwordChangeRequired]
+              additionalProperties: false
+              properties:
+                password: { type: string, minLength: 15, maxLength: 128, writeOnly: true }
+                passwordChangeRequired: { type: boolean }
+      responses:
+        "204": { description: Password updated and active sessions revoked. }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
   /api/v1/companies/{companyID}/invitations:
     get:
       operationId: listCompanyInvitations
       summary: List pending company invitations
+      description: Available to company owners and platform Super Admins. Platform status grants membership administration only, not company business-data access.
       tags: [Company administration]
       security: [{ accessCookie: [] }]
       parameters:
@@ -1620,6 +1976,7 @@ paths:
     post:
       operationId: createCompanyInvitation
       summary: Invite a non-owner company member
+      description: Company owners and platform Super Admins can invite staff. Super Admin status permits membership administration only; it does not grant company business-data access.
       tags: [Company administration]
       security: [{ accessCookie: [] }]
       parameters:
@@ -1683,7 +2040,7 @@ paths:
       operationId: createCompanyInvitationLegacy
       summary: Invite a non-owner company member
       deprecated: true
-      description: Legacy alias. Use POST /api/v1/companies/{companyID}/invitations.
+      description: Legacy alias. Use POST /api/v1/companies/{companyID}/invitations. Company owners and platform Super Admins can invite staff; Super Admin status does not grant company business-data access.
       tags: [Identity]
       security: [{ accessCookie: [] }]
       parameters:
@@ -1794,6 +2151,11 @@ components:
       in: path
       required: true
       schema: { type: string, format: uuid }
+    ContactID:
+      name: contactID
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
     UserID:
       name: userID
       in: path
@@ -1814,6 +2176,7 @@ components:
         fullName: { type: string }
         email: { type: string, format: email }
         emailVerified: { type: boolean }
+        passwordChangeRequired: { type: boolean, description: Present and true when a member must change a temporary password before accessing company resources. }
         platformRole: { type: string, enum: [user, super_admin] }
         memberships:
           type: array
@@ -1831,7 +2194,7 @@ components:
         expiresAt: { type: string, format: date-time }
     CompanyMember:
       type: object
-      required: [userId, fullName, email, role, status, joinedAt, updatedAt]
+      required: [userId, fullName, email, role, status, joinedAt, updatedAt, passwordChangeRequired]
       properties:
         userId: { type: string, format: uuid }
         fullName: { type: string }
@@ -1840,6 +2203,7 @@ components:
         status: { type: string, enum: [active, deactivated] }
         joinedAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
+        passwordChangeRequired: { type: boolean }
     PendingInvitation:
       type: object
       required: [id, email, role, inviterName, emailDeliveryStatus, createdAt, expiresAt]
@@ -1870,6 +2234,49 @@ components:
           type: array
           items: { $ref: "#/components/schemas/PendingInvitation" }
         page: { $ref: "#/components/schemas/PageInfo" }
+    Contact:
+      type: object
+      required: [id, type, name, phone, email, address, creditLimitMinor, paymentTermsDays, notes, isActive, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        type: { type: string, enum: [customer, supplier] }
+        name: { type: string }
+        phone: { type: string }
+        email: { type: string, format: email }
+        address: { type: string }
+        creditLimitMinor: { type: integer, format: int64, minimum: 0 }
+        paymentTermsDays: { type: integer, minimum: 0, maximum: 3650 }
+        notes: { type: string }
+        isActive: { type: boolean }
+        createdAt: { type: string, format: date-time }
+    ContactPage:
+      type: object
+      required: [items, page, totalCount, baseCurrency]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/Contact" }
+        page: { $ref: "#/components/schemas/PageInfo" }
+        totalCount: { type: integer, minimum: 0 }
+        baseCurrency: { type: string, enum: [USD, LRD] }
+    ContactInput:
+      type: object
+      required: [name, phone, email, address, creditLimitMinor, paymentTermsDays, notes]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 160 }
+        phone: { type: string, maxLength: 40 }
+        email: { type: string, format: email, maxLength: 254 }
+        address: { type: string, maxLength: 500 }
+        creditLimitMinor: { type: integer, format: int64, minimum: 0, maximum: 9000000000000000, description: Customer limit in the company's base currency; suppliers must use zero. }
+        paymentTermsDays: { type: integer, minimum: 0, maximum: 3650 }
+        notes: { type: string, maxLength: 2000 }
+    ContactUpdateInput:
+      allOf:
+        - $ref: "#/components/schemas/ContactInput"
+        - type: object
+          required: [name, phone, email, address, creditLimitMinor, paymentTermsDays, notes, isActive]
+          properties:
+            isActive: { type: boolean }
     Account:
       type: object
       required: [id, code, name, type, normalBalance, isSystem, isActive]

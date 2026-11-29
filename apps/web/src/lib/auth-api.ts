@@ -4,6 +4,16 @@ export async function currentSessionResponse(): Promise<Response> {
 		const refreshed = await authFetch('/tokens', { method: 'POST' });
 		if (refreshed.ok) response = await authFetch('/session');
 	}
+	if (response.ok && location.pathname !== '/force-password-change') {
+		const result: unknown = await response.clone().json();
+		if (
+			isRecord(result) &&
+			isRecord(result.session) &&
+			result.session.passwordChangeRequired === true
+		) {
+			location.replace('/force-password-change');
+		}
+	}
 	return response;
 }
 
@@ -49,4 +59,8 @@ export async function problemDetail(response: Response): Promise<string> {
 		return body.detail;
 	}
 	return `The request failed (${response.status}).`;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+	return typeof value === 'object' && value !== null;
 }

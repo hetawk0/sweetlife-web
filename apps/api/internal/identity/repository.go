@@ -34,7 +34,8 @@ func (repo *Repository) FindUserByLogin(ctx context.Context, identifier string) 
 	var user User
 	err := repo.pool.QueryRow(ctx, `
 		SELECT id::text, full_name, COALESCE(email, ''), COALESCE(password_hash, ''),
-		       platform_role, is_active, totp_enabled_at IS NOT NULL
+		       platform_role, is_active, totp_enabled_at IS NOT NULL,
+		       password_change_required
 		FROM users
 		WHERE CASE WHEN position('@' IN $1) > 0
 			THEN lower(email) = lower($1)
@@ -48,6 +49,7 @@ func (repo *Repository) FindUserByLogin(ctx context.Context, identifier string) 
 		&user.PlatformRole,
 		&user.IsActive,
 		&user.MFAEnabled,
+		&user.PasswordChangeRequired,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return User{}, ErrInvalidCredentials
@@ -62,7 +64,8 @@ func (repo *Repository) FindUserByID(ctx context.Context, userID string) (User, 
 	var user User
 	err := repo.pool.QueryRow(ctx, `
 		SELECT id::text, full_name, COALESCE(email, ''), COALESCE(password_hash, ''),
-		       platform_role, is_active, totp_enabled_at IS NOT NULL
+		       platform_role, is_active, totp_enabled_at IS NOT NULL,
+		       password_change_required
 		FROM users
 		WHERE id = $1
 	`, userID).Scan(
@@ -73,6 +76,7 @@ func (repo *Repository) FindUserByID(ctx context.Context, userID string) (User, 
 		&user.PlatformRole,
 		&user.IsActive,
 		&user.MFAEnabled,
+		&user.PasswordChangeRequired,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return User{}, ErrNotFound
@@ -87,12 +91,14 @@ func (repo *Repository) FindUserByEmail(ctx context.Context, email string) (User
 	var user User
 	err := repo.pool.QueryRow(ctx, `
 		SELECT id::text, full_name, COALESCE(email, ''), COALESCE(password_hash, ''),
-		       platform_role, is_active, totp_enabled_at IS NOT NULL
+		       platform_role, is_active, totp_enabled_at IS NOT NULL,
+		       password_change_required
 		FROM users
 		WHERE lower(email) = lower($1)
 	`, email).Scan(
 		&user.ID, &user.FullName, &user.Email, &user.PasswordHash,
 		&user.PlatformRole, &user.IsActive, &user.MFAEnabled,
+		&user.PasswordChangeRequired,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return User{}, ErrNotFound
@@ -107,13 +113,15 @@ func (repo *Repository) FindUserByGoogleSubject(ctx context.Context, subject str
 	var user User
 	err := repo.pool.QueryRow(ctx, `
 		SELECT u.id::text, u.full_name, COALESCE(u.email, ''), COALESCE(u.password_hash, ''),
-		       u.platform_role, u.is_active, u.totp_enabled_at IS NOT NULL
+		       u.platform_role, u.is_active, u.totp_enabled_at IS NOT NULL,
+		       u.password_change_required
 		FROM oauth_identities i
 		JOIN users u ON u.id = i.user_id
 		WHERE i.provider = 'google' AND i.subject = $1
 	`, subject).Scan(
 		&user.ID, &user.FullName, &user.Email, &user.PasswordHash,
 		&user.PlatformRole, &user.IsActive, &user.MFAEnabled,
+		&user.PasswordChangeRequired,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return User{}, ErrNotFound
@@ -290,18 +298,19 @@ func (repo *Repository) CreateInvitation(
 	}
 	defer rollback(ctx, tx)
 
+	if err := lockCompanyAdmin(ctx, tx, companyID, inviterID); err != nil {
+		return Invitation{}, err
+	}
+
 	var invitation Invitation
 	err = tx.QueryRow(ctx, `
 		SELECT c.name, u.full_name
-		FROM memberships m
-		JOIN companies c ON c.id = m.company_id AND c.is_active
-		JOIN users u ON u.id = m.user_id AND u.is_active
-		WHERE m.company_id = $1 AND m.user_id = $2
-		  AND m.status = 'active' AND m.role = 'owner'
-		FOR UPDATE OF c
+		FROM companies c
+		JOIN users u ON u.id = $2 AND u.is_active
+		WHERE c.id = $1 AND c.is_active
 	`, companyID, inviterID).Scan(&invitation.CompanyName, &invitation.InviterName)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return Invitation{}, ErrForbidden
+		return Invitation{}, ErrNotFound
 	}
 	if err != nil {
 		return Invitation{}, fmt.Errorf("authorize invitation creation: %w", err)
@@ -614,7 +623,8 @@ func (repo *Repository) CompletePasswordReset(
 
 	var user User
 	err = tx.QueryRow(ctx, `
-		UPDATE users SET password_hash = $2, updated_at = now()
+		UPDATE users
+		SET password_hash = $2, password_change_required = false, updated_at = now()
 		WHERE id = $1
 		RETURNING id::text, full_name, COALESCE(email, ''), password_hash, platform_role,
 		          is_active, totp_enabled_at IS NOT NULL
@@ -1126,14 +1136,16 @@ func loadSession(ctx context.Context, queryer queryer, sessionID string) (Sessio
 	var mfaVerified pgtype.Timestamptz
 	err := queryer.QueryRow(ctx, `
 		SELECT s.id::text, u.id::text, u.full_name, COALESCE(u.email, ''),
-		       u.email_verified_at IS NOT NULL, u.platform_role, s.device_name, s.created_at, s.last_seen_at,
+		       u.email_verified_at IS NOT NULL, u.password_change_required,
+		       u.platform_role, s.device_name, s.created_at, s.last_seen_at,
 		       s.access_expires_at, s.expires_at, s.csrf_token_hash, s.mfa_verified_at
 		FROM auth_sessions s
 		JOIN users u ON u.id = s.user_id
 		WHERE s.id = $1 AND s.revoked_at IS NULL AND s.expires_at > now() AND u.is_active
 	`, sessionID).Scan(
 		&session.ID, &session.UserID, &session.FullName, &session.Email,
-		&session.EmailVerified, &session.PlatformRole, &session.DeviceName, &session.CreatedAt,
+		&session.EmailVerified, &session.PasswordChangeRequired, &session.PlatformRole,
+		&session.DeviceName, &session.CreatedAt,
 		&session.LastSeenAt, &session.AccessExpires, &session.ExpiresAt,
 		&session.CSRFTokenHash, &mfaVerified,
 	)

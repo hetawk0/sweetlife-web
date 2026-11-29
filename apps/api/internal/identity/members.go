@@ -10,13 +10,18 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+	"github.com/hetawk0/sweetlife-web/apps/api/internal/auth"
 	"github.com/hetawk0/sweetlife-web/apps/api/internal/authz"
 	"github.com/hetawk0/sweetlife-web/apps/api/internal/httpapi"
 )
 
 type MemberStore interface {
 	ListMembers(context.Context, string, string, string, string, *memberCursor, int) ([]CompanyMember, error)
+	ListAdminCompanies(context.Context, string, *memberCursor, int) ([]AdminCompany, error)
+	GetMember(context.Context, string, string) (CompanyMember, error)
+	CreateMember(context.Context, string, string, MemberCreate) (CompanyMember, error)
 	UpdateMember(context.Context, string, string, string, MemberUpdate) (CompanyMember, error)
+	SetMemberPassword(context.Context, string, string, string, string, bool) error
 	ListPendingInvitations(context.Context, string, *memberCursor, int) ([]PendingInvitation, error)
 	RevokeCompanyInvitation(context.Context, string, string, string) error
 }
@@ -26,13 +31,14 @@ type MemberService struct {
 }
 
 type CompanyMember struct {
-	UserID    string    `json:"userId"`
-	FullName  string    `json:"fullName"`
-	Email     string    `json:"email"`
-	Role      string    `json:"role"`
-	Status    string    `json:"status"`
-	JoinedAt  time.Time `json:"joinedAt"`
-	UpdatedAt time.Time `json:"updatedAt"`
+	UserID                 string    `json:"userId"`
+	FullName               string    `json:"fullName"`
+	Email                  string    `json:"email"`
+	Role                   string    `json:"role"`
+	Status                 string    `json:"status"`
+	JoinedAt               time.Time `json:"joinedAt"`
+	UpdatedAt              time.Time `json:"updatedAt"`
+	PasswordChangeRequired bool      `json:"passwordChangeRequired"`
 }
 
 type PendingInvitation struct {
@@ -45,6 +51,13 @@ type PendingInvitation struct {
 	ExpiresAt           time.Time `json:"expiresAt"`
 }
 
+type AdminCompany struct {
+	CompanyID    string    `json:"companyId"`
+	Name         string    `json:"name"`
+	BaseCurrency string    `json:"baseCurrency"`
+	CreatedAt    time.Time `json:"-"`
+}
+
 type MemberQuery struct {
 	Page   httpapi.PageQuery
 	Status string
@@ -52,9 +65,23 @@ type MemberQuery struct {
 	Search string
 }
 
+type AdminCompanyQuery struct {
+	Page   httpapi.PageQuery
+	Search string
+}
+
 type MemberUpdate struct {
-	Role   *string `json:"role,omitempty"`
-	Status *string `json:"status,omitempty"`
+	FullName *string `json:"fullName,omitempty"`
+	Role     *string `json:"role,omitempty"`
+	Status   *string `json:"status,omitempty"`
+}
+
+type MemberCreate struct {
+	FullName               string `json:"fullName"`
+	Email                  string `json:"email"`
+	Role                   string `json:"role"`
+	Password               string `json:"password"`
+	PasswordChangeRequired bool   `json:"passwordChangeRequired"`
 }
 
 type memberCursor struct {
@@ -107,6 +134,73 @@ func (service *MemberService) ListMembers(
 	})
 }
 
+func (service *MemberService) ListAdminCompanies(
+	ctx context.Context,
+	query AdminCompanyQuery,
+) (httpapi.PageResponse[AdminCompany], error) {
+	if query.Page.Limit < 1 || query.Page.Limit > httpapi.MaxPageLimit {
+		return httpapi.PageResponse[AdminCompany]{}, ErrInvalidMemberRequest
+	}
+	search := strings.TrimSpace(query.Search)
+	if !utf8.ValidString(search) || strings.ContainsRune(search, '\x00') ||
+		utf8.RuneCountInString(search) > 100 {
+		return httpapi.PageResponse[AdminCompany]{}, ErrInvalidMemberRequest
+	}
+	cursor, err := decodeMemberCursor(query.Page.Cursor, "admin_companies", "all", "", search)
+	if err != nil {
+		return httpapi.PageResponse[AdminCompany]{}, err
+	}
+	items, err := service.store.ListAdminCompanies(ctx, search, cursor, query.Page.Limit+1)
+	if err != nil {
+		return httpapi.PageResponse[AdminCompany]{}, err
+	}
+	return httpapi.NewPage(items, query.Page.Limit, func(company AdminCompany) string {
+		return encodeMemberCursor(memberCursor{
+			Kind: "admin_companies", CreatedAt: company.CreatedAt, ID: company.CompanyID,
+			Status: "all", Search: search,
+		})
+	})
+}
+
+func (service *MemberService) GetMember(
+	ctx context.Context,
+	companyID, userID string,
+) (CompanyMember, error) {
+	if _, err := uuid.Parse(companyID); err != nil {
+		return CompanyMember{}, ErrInvalidMemberRequest
+	}
+	if _, err := uuid.Parse(userID); err != nil {
+		return CompanyMember{}, ErrInvalidMemberRequest
+	}
+	return service.store.GetMember(ctx, companyID, userID)
+}
+
+func (service *MemberService) CreateMember(
+	ctx context.Context,
+	actorID, companyID string,
+	input MemberCreate,
+) (CompanyMember, error) {
+	if _, err := uuid.Parse(actorID); err != nil {
+		return CompanyMember{}, ErrInvalidMemberRequest
+	}
+	if _, err := uuid.Parse(companyID); err != nil {
+		return CompanyMember{}, ErrInvalidMemberRequest
+	}
+	input.FullName = strings.TrimSpace(input.FullName)
+	input.Email = strings.ToLower(strings.TrimSpace(input.Email))
+	if !utf8.ValidString(input.FullName) || utf8.RuneCountInString(input.FullName) < 1 ||
+		utf8.RuneCountInString(input.FullName) > 160 || !validEmail(input.Email) ||
+		!validCompanyRole(input.Role) {
+		return CompanyMember{}, ErrInvalidMemberRequest
+	}
+	passwordHash, err := auth.HashPassword(input.Password)
+	if err != nil {
+		return CompanyMember{}, ErrInvalidMemberRequest
+	}
+	input.Password = passwordHash
+	return service.store.CreateMember(ctx, actorID, companyID, input)
+}
+
 func (service *MemberService) UpdateMember(
 	ctx context.Context,
 	actorID, companyID, userID string,
@@ -121,8 +215,16 @@ func (service *MemberService) UpdateMember(
 	if _, err := uuid.Parse(userID); err != nil {
 		return CompanyMember{}, ErrInvalidMemberRequest
 	}
-	if update.Role == nil && update.Status == nil {
+	if update.FullName == nil && update.Role == nil && update.Status == nil {
 		return CompanyMember{}, ErrInvalidMemberRequest
+	}
+	if update.FullName != nil {
+		name := strings.TrimSpace(*update.FullName)
+		if !utf8.ValidString(name) || utf8.RuneCountInString(name) < 1 ||
+			utf8.RuneCountInString(name) > 160 {
+			return CompanyMember{}, ErrInvalidMemberRequest
+		}
+		update.FullName = &name
 	}
 	if update.Role != nil && !validCompanyRole(*update.Role) {
 		return CompanyMember{}, ErrInvalidMemberRequest
@@ -131,6 +233,32 @@ func (service *MemberService) UpdateMember(
 		return CompanyMember{}, ErrInvalidMemberRequest
 	}
 	return service.store.UpdateMember(ctx, actorID, companyID, userID, update)
+}
+
+func (service *MemberService) SetMemberPassword(
+	ctx context.Context,
+	actorID, companyID, userID, password string,
+	requireChange bool,
+) error {
+	if _, err := uuid.Parse(actorID); err != nil {
+		return ErrInvalidMemberRequest
+	}
+	if _, err := uuid.Parse(companyID); err != nil {
+		return ErrInvalidMemberRequest
+	}
+	if _, err := uuid.Parse(userID); err != nil {
+		return ErrInvalidMemberRequest
+	}
+	if actorID == userID {
+		return ErrForbidden
+	}
+	passwordHash, err := auth.HashPassword(password)
+	if err != nil {
+		return ErrInvalidMemberRequest
+	}
+	return service.store.SetMemberPassword(
+		ctx, actorID, companyID, userID, passwordHash, requireChange,
+	)
 }
 
 func (service *MemberService) ListInvitations(

@@ -20,6 +20,7 @@ func NewCompanyHTTPHandler(auth *HTTPHandler, members *MemberService) (*CompanyH
 	if auth == nil || members == nil {
 		return nil, errors.New("company administration services are required")
 	}
+	auth.SetMemberService(members)
 	return &CompanyHTTPHandler{auth: auth, members: members}, nil
 }
 
@@ -29,10 +30,24 @@ func (handler *CompanyHTTPHandler) Routes() http.Handler {
 		http.MethodGet: handler.auth.RequireCompanyPermission(
 			authz.PermissionUsersManage, http.HandlerFunc(handler.listMembers),
 		),
+		http.MethodPost: handler.auth.RequireCompanyMutation(
+			authz.PermissionUsersManage, http.HandlerFunc(handler.createMember),
+		),
 	})
 	registerCompanyRoutes(mux, "/api/v1/companies/{companyID}/members/{userID}", map[string]http.Handler{
+		http.MethodGet: handler.auth.RequireCompanyPermission(
+			authz.PermissionUsersManage, http.HandlerFunc(handler.getMember),
+		),
 		http.MethodPatch: handler.auth.RequireCompanyPermission(
 			authz.PermissionUsersManage, http.HandlerFunc(handler.updateMember),
+		),
+		http.MethodDelete: handler.auth.RequireCompanyPermission(
+			authz.PermissionUsersManage, http.HandlerFunc(handler.deactivateMember),
+		),
+	})
+	registerCompanyRoutes(mux, "/api/v1/companies/{companyID}/members/{userID}/password", map[string]http.Handler{
+		http.MethodPut: handler.auth.RequireCompanyPermission(
+			authz.PermissionUsersManage, http.HandlerFunc(handler.setMemberPassword),
 		),
 	})
 	registerCompanyRoutes(mux, "/api/v1/companies/{companyID}/invitations", map[string]http.Handler{
@@ -49,6 +64,26 @@ func (handler *CompanyHTTPHandler) Routes() http.Handler {
 	mux.HandleFunc("/api/v1/companies", companyRouteNotFound)
 	mux.HandleFunc("/api/v1/companies/", companyRouteNotFound)
 	return mux
+}
+
+func (handler *CompanyHTTPHandler) createMember(w http.ResponseWriter, r *http.Request) {
+	session, ok := handler.auth.authenticatedSession(w, r)
+	if !ok {
+		return
+	}
+	var input MemberCreate
+	if !decodeBody(w, r, &input) {
+		return
+	}
+	member, err := handler.members.CreateMember(
+		r.Context(), session.UserID, r.PathValue("companyID"), input,
+	)
+	if err != nil {
+		handler.auth.writeError(w, r, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	httpapi.WriteJSON(w, http.StatusCreated, member)
 }
 
 func registerCompanyRoutes(mux *http.ServeMux, pattern string, handlers map[string]http.Handler) {
@@ -68,8 +103,64 @@ func registerCompanyRoutes(mux *http.ServeMux, pattern string, handlers map[stri
 	})
 }
 
+func (handler *CompanyHTTPHandler) getMember(w http.ResponseWriter, r *http.Request) {
+	member, err := handler.members.GetMember(
+		r.Context(), r.PathValue("companyID"), r.PathValue("userID"),
+	)
+	if err != nil {
+		handler.auth.writeError(w, r, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	httpapi.WriteJSON(w, http.StatusOK, member)
+}
+
 func companyRouteNotFound(w http.ResponseWriter, r *http.Request) {
 	httpapi.WriteProblem(w, r, http.StatusNotFound, "Not Found", "The requested API resource does not exist.")
+}
+
+func (handler *CompanyHTTPHandler) deactivateMember(w http.ResponseWriter, r *http.Request) {
+	if !handler.auth.requireSameOrigin(w, r) {
+		return
+	}
+	session, ok := handler.auth.authenticatedSession(w, r)
+	if !ok || !handler.auth.validateCSRF(w, r, session.CSRFTokenHash) {
+		return
+	}
+	status := "deactivated"
+	if _, err := handler.members.UpdateMember(
+		r.Context(), session.UserID, r.PathValue("companyID"), r.PathValue("userID"),
+		MemberUpdate{Status: &status},
+	); err != nil {
+		handler.auth.writeError(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (handler *CompanyHTTPHandler) setMemberPassword(w http.ResponseWriter, r *http.Request) {
+	if !handler.auth.requireSameOrigin(w, r) {
+		return
+	}
+	session, ok := handler.auth.authenticatedSession(w, r)
+	if !ok || !handler.auth.validateCSRF(w, r, session.CSRFTokenHash) {
+		return
+	}
+	var body struct {
+		Password               string `json:"password"`
+		PasswordChangeRequired bool   `json:"passwordChangeRequired"`
+	}
+	if !decodeBody(w, r, &body) {
+		return
+	}
+	if err := handler.members.SetMemberPassword(
+		r.Context(), session.UserID, r.PathValue("companyID"), r.PathValue("userID"),
+		body.Password, body.PasswordChangeRequired,
+	); err != nil {
+		handler.auth.writeError(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (handler *CompanyHTTPHandler) listMembers(w http.ResponseWriter, r *http.Request) {

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { CompanyMember } from '../../company-api';
+	import MemberPasswordEditor from './MemberPasswordEditor.svelte';
 
 	interface RoleOption {
 		value: string;
@@ -18,14 +19,23 @@
 		draftRoles: Record<string, string>;
 		draftStatuses: Record<string, string>;
 		savingMemberID: string;
+		resettingMemberID: string;
+		currentUserID: string;
 		roles: RoleOption[];
+		draftNames: Record<string, string>;
 		onStatusChange: (value: string) => void;
 		onRoleFilterChange: (value: string) => void;
 		onSearchChange: (value: string) => void;
 		onApplyFilters: () => void;
+		onNameChange: (userID: string, value: string) => void;
 		onRoleChange: (userID: string, value: string) => void;
 		onMemberStatusChange: (userID: string, value: string) => void;
 		onSaveMember: (member: CompanyMember) => void;
+		onResetPassword: (
+			member: CompanyMember,
+			password: string,
+			passwordChangeRequired: boolean
+		) => Promise<boolean>;
 		onLoadMore: () => void;
 	}
 
@@ -41,14 +51,19 @@
 		draftRoles,
 		draftStatuses,
 		savingMemberID,
+		resettingMemberID,
+		currentUserID,
 		roles,
+		draftNames,
 		onStatusChange,
 		onRoleFilterChange,
 		onSearchChange,
 		onApplyFilters,
+		onNameChange,
 		onRoleChange,
 		onMemberStatusChange,
 		onSaveMember,
+		onResetPassword,
 		onLoadMore
 	}: Props = $props();
 </script>
@@ -138,22 +153,32 @@
 		</p>
 	{:else}
 		<div class="overflow-x-auto">
-			<table class="w-full min-w-[48rem] border-collapse text-left text-sm">
+			<table class="w-full min-w-[54rem] border-collapse text-left text-sm">
 				<thead class="border-b border-border text-xs text-text-muted">
 					<tr>
 						<th class="px-3 py-3 font-semibold">Member</th>
 						<th class="px-3 py-3 font-semibold">Role</th>
 						<th class="px-3 py-3 font-semibold">Status</th>
 						<th class="px-3 py-3 font-semibold">Joined</th>
-						<th class="px-3 py-3 text-right font-semibold">Action</th>
+						<th class="px-3 py-3 text-right font-semibold">Actions</th>
 					</tr>
 				</thead>
 				<tbody>
 					{#each members as member (member.userId)}
 						<tr class="border-b border-border last:border-0">
 							<td class="px-3 py-3">
-								<strong class="block">{member.fullName}</strong>
+								<input
+									value={draftNames[member.userId] ?? member.fullName}
+									maxlength="160"
+									aria-label={`Name for ${member.fullName}`}
+									class="mb-1 min-h-9 w-full rounded-md border border-border-input bg-surface px-2 text-sm font-semibold"
+									disabled={savingMemberID !== '' || membersLoading}
+									oninput={(event) => onNameChange(member.userId, event.currentTarget.value)}
+								/>
 								<span class="text-xs text-text-muted">{member.email || 'No email address'}</span>
+								{#if member.passwordChangeRequired}
+									<span class="mt-1 block text-xs font-semibold text-warning">Password change required</span>
+								{/if}
 							</td>
 							<td class="px-3 py-3">
 								<select
@@ -183,14 +208,22 @@
 							<td class="px-3 py-3 text-xs text-text-muted">
 								{new Date(member.joinedAt).toLocaleDateString()}
 							</td>
-							<td class="px-3 py-3 text-right">
-								<button
-									class="min-h-9 rounded-md border border-border px-3 text-xs font-semibold hover:bg-surface-tint disabled:opacity-50"
-									disabled={savingMemberID !== '' || membersLoading}
-									onclick={() => onSaveMember(member)}
-								>
-									{savingMemberID === member.userId ? 'Saving…' : 'Save'}
-								</button>
+							<td class="px-3 py-3 text-right align-top">
+								<div class="grid justify-items-end">
+									<button
+										class="min-h-9 rounded-md border border-border px-3 text-xs font-semibold hover:bg-surface-tint disabled:opacity-50"
+										disabled={savingMemberID !== '' || membersLoading}
+										onclick={() => onSaveMember(member)}
+									>
+										{savingMemberID === member.userId ? 'Saving…' : 'Save'}
+									</button>
+									<MemberPasswordEditor
+										{member}
+										{currentUserID}
+										resetting={resettingMemberID === member.userId}
+										onReset={onResetPassword}
+									/>
+								</div>
 							</td>
 						</tr>
 					{/each}

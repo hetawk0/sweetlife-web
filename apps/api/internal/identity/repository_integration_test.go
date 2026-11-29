@@ -712,6 +712,198 @@ func TestPostgresEmailVerificationWithLinkAndCode(t *testing.T) {
 	}
 }
 
+func TestPostgresDirectMemberCreationAndPasswordReset(t *testing.T) {
+	ctx, pool := openIntegrationTestDatabase(t)
+	repository, err := NewRepository(pool)
+	if err != nil {
+		t.Fatalf("create identity repository: %v", err)
+	}
+
+	ownerID, groupID, companyID := uuid.NewString(), uuid.NewString(), uuid.NewString()
+	memberEmail := "direct-member-" + uuid.NewString() + "@example.test"
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO users (id, full_name, email, password_hash)
+		VALUES ($1, 'Integration Owner', $2, 'unused-test-hash')
+	`, ownerID, "owner-"+ownerID+"@example.test"); err != nil {
+		t.Fatalf("create integration owner: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO company_groups (id, name) VALUES ($1, $2)
+	`, groupID, "Member test group "+groupID); err != nil {
+		t.Fatalf("create integration group: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO companies (id, group_id, name, base_currency)
+		VALUES ($1, $2, $3, 'USD')
+	`, companyID, groupID, "Member test company "+companyID); err != nil {
+		t.Fatalf("create integration company: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO memberships (company_id, user_id, role) VALUES ($1, $2, 'owner')
+	`, companyID, ownerID); err != nil {
+		t.Fatalf("create integration owner membership: %v", err)
+	}
+	service, err := NewMemberService(repository)
+	if err != nil {
+		t.Fatalf("create member service: %v", err)
+	}
+	initialPassword := "integration initial member passphrase"
+	member, err := service.CreateMember(ctx, ownerID, companyID, MemberCreate{
+		FullName: "Direct Member", Email: memberEmail, Role: "agent",
+		Password: initialPassword, PasswordChangeRequired: true,
+	})
+	if err != nil {
+		t.Fatalf("create direct member: %v", err)
+	}
+	if !member.PasswordChangeRequired || member.Status != "active" || member.Role != "agent" {
+		t.Fatalf("created member security and role state = %#v", member)
+	}
+	if _, err := service.CreateMember(ctx, ownerID, companyID, MemberCreate{
+		FullName: "Duplicate Member", Email: memberEmail, Role: "agent",
+		Password: "integration duplicate member passphrase",
+	}); !errors.Is(err, ErrAccountExists) {
+		t.Fatalf("duplicate account error = %v", err)
+	}
+
+	user, err := repository.FindUserByLogin(ctx, memberEmail)
+	if err != nil || user.ID != member.UserID || !user.PasswordChangeRequired {
+		t.Fatalf("created account state = %#v, error=%v", user, err)
+	}
+	valid, err := auth.VerifyPassword(initialPassword, user.PasswordHash)
+	if err != nil || !valid {
+		t.Fatalf("created password hash verification: valid=%t error=%v", valid, err)
+	}
+
+	got, err := service.GetMember(ctx, companyID, member.UserID)
+	if err != nil || got.Email != memberEmail || !got.PasswordChangeRequired {
+		t.Fatalf("read direct member: member=%#v error=%v", got, err)
+	}
+	sessions, err := NewSessionManager(repository)
+	if err != nil {
+		t.Fatalf("create session manager: %v", err)
+	}
+	initialSession, err := sessions.Create(ctx, member.UserID, "Integration browser", "test", false)
+	if err != nil {
+		t.Fatalf("create forced-password session: %v", err)
+	}
+	resolvedSession, err := sessions.Resolve(ctx, initialSession.AccessToken)
+	if err != nil || !resolvedSession.PasswordChangeRequired {
+		t.Fatalf("resolved forced-password session = %#v, error=%v", resolvedSession, err)
+	}
+
+	name := "Updated Direct Member"
+	managerRole := "manager"
+	updated, err := service.UpdateMember(ctx, ownerID, companyID, member.UserID, MemberUpdate{
+		FullName: &name, Role: &managerRole,
+	})
+	if err != nil || updated.FullName != name || updated.Role != managerRole {
+		t.Fatalf("update direct member: member=%#v error=%v", updated, err)
+	}
+
+	temporaryPassword := "integration replacement passphrase"
+	if err := service.SetMemberPassword(
+		ctx, ownerID, companyID, member.UserID, temporaryPassword, true,
+	); err != nil {
+		t.Fatalf("reset member password: %v", err)
+	}
+	if _, err := sessions.Resolve(ctx, initialSession.AccessToken); !errors.Is(err, ErrUnauthenticated) {
+		t.Fatalf("member reset did not revoke the existing session: %v", err)
+	}
+	forcedSession, err := sessions.Create(ctx, member.UserID, "Integration browser", "test", false)
+	if err != nil || !forcedSession.Session.PasswordChangeRequired {
+		t.Fatalf("new forced-password session = %#v, error=%v", forcedSession, err)
+	}
+	authService, err := NewAuthService(repository, sessions, nil, make([]byte, 32))
+	if err != nil {
+		t.Fatalf("create auth service: %v", err)
+	}
+	accountService, err := NewAccountService(
+		repository, authService, false, nil, "https://sweetlife.example",
+	)
+	if err != nil {
+		t.Fatalf("create account service: %v", err)
+	}
+	if err := accountService.ChangePassword(
+		ctx, member.UserID, temporaryPassword, "integration final member passphrase",
+		forcedSession.Session.ID, "127.0.0.1:1234",
+	); err != nil {
+		t.Fatalf("complete required password change: %v", err)
+	}
+	user, err = repository.FindUserByLogin(ctx, memberEmail)
+	if err != nil || user.PasswordChangeRequired {
+		t.Fatalf("changed password account state = %#v, error=%v", user, err)
+	}
+	valid, err = auth.VerifyPassword("integration final member passphrase", user.PasswordHash)
+	if err != nil || !valid {
+		t.Fatalf("changed password hash verification: valid=%t error=%v", valid, err)
+	}
+	if err := service.SetMemberPassword(
+		ctx, ownerID, companyID, member.UserID, "integration owner set password", false,
+	); err != nil {
+		t.Fatalf("set member password without forced change: %v", err)
+	}
+	user, err = repository.FindUserByLogin(ctx, memberEmail)
+	if err != nil || user.PasswordChangeRequired {
+		t.Fatalf("owner-set password account state = %#v, error=%v", user, err)
+	}
+	valid, err = auth.VerifyPassword("integration owner set password", user.PasswordHash)
+	if err != nil || !valid {
+		t.Fatalf("owner-set password hash verification: valid=%t error=%v", valid, err)
+	}
+
+	superAdminID := uuid.NewString()
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO users (id, full_name, email, password_hash, platform_role)
+		VALUES ($1, 'Integration Super Admin', $2, 'unused-test-hash', 'super_admin')
+	`, superAdminID, "super-admin-"+superAdminID+"@example.test"); err != nil {
+		t.Fatalf("create integration Super Admin: %v", err)
+	}
+	directory, err := service.ListAdminCompanies(ctx, AdminCompanyQuery{
+		Page: httpapi.PageQuery{Limit: 10}, Search: "Member test company " + companyID,
+	})
+	if err != nil || len(directory.Items) != 1 || directory.Items[0].CompanyID != companyID {
+		t.Fatalf("list companies for Super Admin: page=%#v error=%v", directory, err)
+	}
+
+	adminMember, err := service.CreateMember(ctx, superAdminID, companyID, MemberCreate{
+		FullName: "Super Admin Created Member",
+		Email:    "admin-created-" + uuid.NewString() + "@example.test",
+		Role:     "agent",
+		Password: "integration admin-created member password",
+	})
+	if err != nil {
+		t.Fatalf("Super Admin creates company member: %v", err)
+	}
+	managerRole = "manager"
+	updated, err = service.UpdateMember(ctx, superAdminID, companyID, adminMember.UserID, MemberUpdate{
+		Role: &managerRole,
+	})
+	if err != nil || updated.Role != managerRole {
+		t.Fatalf("Super Admin updates company member: member=%#v error=%v", updated, err)
+	}
+	if err := service.SetMemberPassword(
+		ctx, superAdminID, companyID, adminMember.UserID, "integration admin reset password", true,
+	); err != nil {
+		t.Fatalf("Super Admin resets company member password: %v", err)
+	}
+
+	ordinaryUserID := uuid.NewString()
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO users (id, full_name, email, password_hash)
+		VALUES ($1, 'Unprivileged Platform User', $2, 'unused-test-hash')
+	`, ordinaryUserID, "ordinary-user-"+ordinaryUserID+"@example.test"); err != nil {
+		t.Fatalf("create ordinary integration user: %v", err)
+	}
+	if _, err := service.CreateMember(ctx, ordinaryUserID, companyID, MemberCreate{
+		FullName: "Unauthorized Member",
+		Email:    "unauthorized-" + uuid.NewString() + "@example.test",
+		Role:     "agent",
+		Password: "integration unauthorized member password",
+	}); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("ordinary user without company membership authorization error = %v", err)
+	}
+}
+
 func openIntegrationTestDatabase(t *testing.T) (context.Context, *pgxpool.Pool) {
 	t.Helper()
 	databaseURL := os.Getenv("SWEETLIFE_TEST_DATABASE_URL")

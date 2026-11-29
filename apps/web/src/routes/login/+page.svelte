@@ -111,6 +111,11 @@
 				error = await problemDetail(response);
 				return;
 			}
+			const loginResult: unknown = await response.json();
+			const passwordChangeRequired =
+				isRecord(loginResult) &&
+				isRecord(loginResult.session) &&
+				loginResult.session.passwordChangeRequired === true;
 			if (invitationToken) {
 				const accepted = await authFetch('/invitations/accept', {
 					method: 'POST',
@@ -122,7 +127,7 @@
 				}
 				sessionStorage.removeItem('sl_invitation_token');
 			}
-			location.assign('/dashboard');
+			location.assign(passwordChangeRequired ? '/force-password-change' : '/dashboard');
 		} catch {
 			error = 'Sign-in could not be completed. Check your connection and try again.';
 		} finally {
@@ -189,6 +194,10 @@
 		} finally {
 			busy = false;
 		}
+	}
+
+	function isRecord(value: unknown): value is Record<string, unknown> {
+		return typeof value === 'object' && value !== null;
 	}
 </script>
 
