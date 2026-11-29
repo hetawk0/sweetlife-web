@@ -32,6 +32,7 @@ func TestLoadDefaultsToDevelopmentPort(t *testing.T) {
 	t.Setenv("PORT", "")
 	t.Setenv("API_PORT", "")
 	t.Setenv("DATABASE_URL", "")
+	t.Setenv("APP_BASE_URL", "")
 
 	cfg, err := Load()
 	if err != nil {
@@ -39,6 +40,9 @@ func TestLoadDefaultsToDevelopmentPort(t *testing.T) {
 	}
 	if cfg.Address != ":3001" {
 		t.Fatalf("expected default address :3001, got %q", cfg.Address)
+	}
+	if cfg.AppBaseURL != "https://sweetlife.ekddigital.com" {
+		t.Fatalf("expected confirmed application origin, got %q", cfg.AppBaseURL)
 	}
 }
 
@@ -72,5 +76,16 @@ func TestLoadReadsEKDSendSettings(t *testing.T) {
 		cfg.EKDSendAPIURL != "https://mail.example.test/api/v1" ||
 		cfg.EKDSendFrom != "Sweet Life <mail@example.test>" {
 		t.Fatal("EKDSend configuration was not loaded and trimmed")
+	}
+}
+
+func TestLoadRejectsNonHTTPSApplicationOrigin(t *testing.T) {
+	t.Setenv("API_ADDR", "")
+	t.Setenv("PORT", "")
+	t.Setenv("API_PORT", "")
+	t.Setenv("APP_BASE_URL", "http://sweetlife.ekddigital.com")
+
+	if _, err := Load(); err == nil {
+		t.Fatal("expected insecure public application origin to be rejected")
 	}
 }

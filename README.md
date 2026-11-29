@@ -30,5 +30,5 @@ Run the production web/API build with `./bin/sweetlife` from the repository root
 
 - `.env` files, dependencies, generated frontend assets and build output are ignored. `.env.example` contains placeholders only.
 - `mobile/` is its own Git repository and must be pushed from inside that directory, never from this web repository.
-- Deploy the built Go executable as one service behind the selected host's domain/reverse proxy. Choose the Go-compatible host after confirming access, costs, database connectivity, backups and domain requirements.
+- The requested application origin is `https://sweetlife.ekddigital.com`. Deploy the built Go executable as one service behind the selected host's domain/reverse proxy after verifying DNS and TLS. Choose the Go-compatible host after confirming access, costs, database connectivity and backups.
 - Use `main` for the web repository's production branch. Keep migrations reviewed and separately applied before deploying code that depends on them.
