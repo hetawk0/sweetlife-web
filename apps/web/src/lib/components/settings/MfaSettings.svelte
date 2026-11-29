@@ -304,7 +304,7 @@
 			<div class="mb-5 rounded-xl border border-border bg-surface-tint p-4 sm:max-w-xl">
 				<h3 class="mb-1 text-sm font-bold">Optional Super Admin email backup</h3>
 				<p class="mb-3 text-xs leading-5 text-text-muted">
-					Off by default. If enabled, a one-time code can be sent to your verified email when you sign in. This is a fallback, not a replacement for your authenticator or recovery codes.
+					Available by default for verified Super Admin accounts with MFA enabled when email delivery is configured. A one-time code can be sent to your verified email when you sign in. This is optional and does not replace your authenticator or recovery codes.
 				</p>
 				<p class="mb-3 text-xs font-semibold">
 					Status: {emailBackupEnabled ? 'on for your account' : 'off for your account'}

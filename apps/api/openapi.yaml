@@ -1240,7 +1240,7 @@ paths:
                 properties:
                   enabled: { type: boolean }
                   emailBackupAvailable: { type: boolean, description: True only for an MFA-enabled Super Admin with a verified email and configured delivery. }
-                  emailBackupEnabled: { type: boolean, description: The account's explicit opt-in state; false by default. }
+                  emailBackupEnabled: { type: boolean, description: Optional email fallback state; enabled by default for verified Super Admin accounts. }
         "401": { $ref: "#/components/responses/Problem" }
     delete:
       operationId: disableMfa
@@ -1271,8 +1271,8 @@ paths:
   /api/v1/auth/mfa/email-backup:
     put:
       operationId: setMfaEmailBackup
-      summary: Opt in or out of Super Admin email backup codes
-      description: This fallback is optional, off by default, and available only to a Super Admin with MFA enabled and a verified email address.
+      summary: Enable or disable Super Admin email backup codes
+      description: This fallback is available by default to a Super Admin with MFA enabled and a verified email address when email delivery is configured, but is optional and can be disabled.
       tags: [Identity]
       security: [{ accessCookie: [] }]
       parameters:
