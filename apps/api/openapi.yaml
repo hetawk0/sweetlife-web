@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: Sweet Life API
   version: 1.0.0
-  description: Versioned API. Identity, business setup, the accounting ledger and trial balance, company product catalogue, production recording, and approval-backed warehouse stock are implemented. Stock issues and adjustments, sales, agent settlement, and related water operations remain in progress.
+  description: Versioned API. Identity, business setup, accounting, product catalogue, production, warehouse stock, stock adjustments, and agent stock issue/receipt workflows are implemented. Sales, agent settlement, and related water operations remain in progress.
 servers:
   - url: /
 paths:
@@ -335,6 +335,169 @@ paths:
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
         "409": { $ref: "#/components/responses/Problem" }
+        "500": { $ref: "#/components/responses/Problem" }
+  /api/v1/companies/{companyID}/agents:
+    get:
+      operationId: listActiveAgents
+      summary: List active agents in a company
+      description: Requires agent_stock.read. Agent users cannot view the company directory. Results use stable full-name and user-ID cursor pagination.
+      tags: [Agents]
+      security: [{ accessCookie: [] }]
+      parameters:
+        - $ref: "#/components/parameters/CompanyID"
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+        - { name: cursor, in: query, schema: { type: string, maxLength: 2048 } }
+        - { name: search, in: query, schema: { type: string, maxLength: 100 } }
+      responses:
+        "200":
+          description: The requested active agent page.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AgentStockAgentPage" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "500": { $ref: "#/components/responses/Problem" }
+  /api/v1/companies/{companyID}/inventory/agent-issues:
+    get:
+      operationId: listAgentStockIssues
+      summary: List warehouse issues to company agents
+      description: Requires agent_stock.read. Agents only see their own issues. Results use stable issue-date and ID cursor pagination.
+      tags: [Agent Stock]
+      security: [{ accessCookie: [] }]
+      parameters:
+        - $ref: "#/components/parameters/CompanyID"
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+        - { name: cursor, in: query, schema: { type: string, maxLength: 2048 } }
+        - { name: agentUserId, in: query, schema: { type: string, format: uuid } }
+        - { name: locationId, in: query, schema: { type: string, format: uuid } }
+        - { name: search, in: query, schema: { type: string, maxLength: 100 } }
+        - { name: status, in: query, schema: { type: string, enum: [awaiting_receipt, received, received_variance, all], default: all } }
+      responses:
+        "200":
+          description: The requested agent stock issue page.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AgentStockIssuePage" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "500": { $ref: "#/components/responses/Problem" }
+    post:
+      operationId: createAgentStockIssue
+      summary: Issue warehouse stock to an agent
+      description: Requires stock.issue. Warehouse stock is reduced immediately; the agent's stock is credited only after receipt confirmation. The write is audited and idempotent.
+      tags: [Agent Stock]
+      security: [{ accessCookie: [] }]
+      parameters:
+        - $ref: "#/components/parameters/CompanyID"
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/Origin"
+        - $ref: "#/components/parameters/CSRF"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AgentStockIssueInput" }
+      responses:
+        "201":
+          description: The warehouse issue was created.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AgentStockIssue" }
+        "200":
+          description: The idempotency key replayed a completed issue.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AgentStockIssue" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "500": { $ref: "#/components/responses/Problem" }
+  /api/v1/companies/{companyID}/inventory/agent-issues/{issueID}:
+    get:
+      operationId: getAgentStockIssue
+      summary: Read an agent stock issue
+      description: Requires agent_stock.read. Agent users can only read their own issue.
+      tags: [Agent Stock]
+      security: [{ accessCookie: [] }]
+      parameters:
+        - $ref: "#/components/parameters/CompanyID"
+        - name: issueID
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: The requested issue and its line items.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AgentStockIssue" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "500": { $ref: "#/components/responses/Problem" }
+  /api/v1/companies/{companyID}/inventory/agent-issues/{issueID}/receipt:
+    post:
+      operationId: confirmAgentStockReceipt
+      summary: Confirm actual quantities received by an agent
+      description: Requires agent_stock.confirm. A variance reason is required when actual quantities differ from issued quantities. Receipt quantities, agent stock movements, and audit record are atomic and idempotent.
+      tags: [Agent Stock]
+      security: [{ accessCookie: [] }]
+      parameters:
+        - $ref: "#/components/parameters/CompanyID"
+        - name: issueID
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/Origin"
+        - $ref: "#/components/parameters/CSRF"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AgentStockReceiptInput" }
+      responses:
+        "200":
+          description: The receipt was confirmed.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AgentStockIssue" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "500": { $ref: "#/components/responses/Problem" }
+  /api/v1/companies/{companyID}/inventory/agent-stock:
+    get:
+      operationId: listAgentStockBalances
+      summary: List a company's agent stock balances
+      description: Requires agent_stock.read. Agent users can only read their own balance; other authorized roles must specify agentUserId. Quantities are summed from the agent movement ledger.
+      tags: [Agent Stock]
+      security: [{ accessCookie: [] }]
+      parameters:
+        - $ref: "#/components/parameters/CompanyID"
+        - { name: agentUserId, in: query, required: false, schema: { type: string, format: uuid }, description: Required for non-agent roles. }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+        - { name: cursor, in: query, schema: { type: string, maxLength: 2048 } }
+        - { name: search, in: query, schema: { type: string, maxLength: 100 } }
+        - { name: status, in: query, schema: { type: string, enum: [active, inactive, all], default: active } }
+      responses:
+        "200":
+          description: The requested agent balance page.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AgentStockBalancePage" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
         "500": { $ref: "#/components/responses/Problem" }
   /api/v1/companies/{companyID}/production-runs:
     get:
@@ -1785,6 +1948,54 @@ components:
         productName: { type: string }
         unit: { type: string }
         quantityOnHand: { type: integer, format: int64 }
+    AgentStockAgent:
+      type: object
+      required: [userId, fullName]
+      properties:
+        userId: { type: string, format: uuid }
+        fullName: { type: string }
+    AgentStockIssueLine:
+      type: object
+      required: [productId, productSku, productName, unit, issuedQuantity, receivedQuantity]
+      properties:
+        productId: { type: string, format: uuid }
+        productSku: { type: string }
+        productName: { type: string }
+        unit: { type: string }
+        issuedQuantity: { type: integer, format: int64, minimum: 1, maximum: 1000000000 }
+        receivedQuantity: { type: [integer, "null"], format: int64, minimum: 0, maximum: 1000000000 }
+    AgentStockIssue:
+      type: object
+      required: [id, agentUserId, agentName, locationId, locationName, issueDate, status, lineCount, totalIssuedQuantity, totalReceivedQuantity, issuedBy, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        agentUserId: { type: string, format: uuid }
+        agentName: { type: string }
+        locationId: { type: string, format: uuid }
+        locationName: { type: string }
+        issueDate: { type: string, format: date }
+        status: { type: string, enum: [awaiting_receipt, received, received_variance] }
+        lineCount: { type: integer, minimum: 1 }
+        totalIssuedQuantity: { type: integer, format: int64, minimum: 1 }
+        totalReceivedQuantity: { type: integer, format: int64, minimum: 0 }
+        issuedBy: { type: string, format: uuid }
+        receivedBy: { type: string, format: uuid }
+        receivedAt: { type: string, format: date-time }
+        receiptVarianceReason: { type: string, minLength: 1, maxLength: 500 }
+        createdAt: { type: string, format: date-time }
+        lines:
+          type: array
+          items: { $ref: "#/components/schemas/AgentStockIssueLine" }
+    AgentStockBalance:
+      type: object
+      required: [agentUserId, productId, productSku, productName, unit, quantityOnHand]
+      properties:
+        agentUserId: { type: string, format: uuid }
+        productId: { type: string, format: uuid }
+        productSku: { type: string }
+        productName: { type: string }
+        unit: { type: string }
+        quantityOnHand: { type: integer, format: int64, minimum: 0 }
     ProductionRun:
       type: object
       required: [id, productId, productSku, productName, locationId, locationName, productionDate, quantityProduced, quantityWasted, responsiblePerson, status, createdBy, createdAt]
@@ -1844,6 +2055,34 @@ components:
         page: { $ref: "#/components/schemas/PageInfo" }
         totalCount: { type: integer, minimum: 0 }
         locationId: { type: string, format: uuid }
+    AgentStockAgentPage:
+      type: object
+      required: [items, page, totalCount]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/AgentStockAgent" }
+        page: { $ref: "#/components/schemas/PageInfo" }
+        totalCount: { type: integer, minimum: 0 }
+    AgentStockIssuePage:
+      type: object
+      required: [items, page, totalCount]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/AgentStockIssue" }
+        page: { $ref: "#/components/schemas/PageInfo" }
+        totalCount: { type: integer, minimum: 0 }
+    AgentStockBalancePage:
+      type: object
+      required: [items, page, totalCount, agentUserId]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/AgentStockBalance" }
+        page: { $ref: "#/components/schemas/PageInfo" }
+        totalCount: { type: integer, minimum: 0 }
+        agentUserId: { type: string, format: uuid }
     ProductionPage:
       type: object
       required: [items, page, totalCount]
@@ -1872,6 +2111,42 @@ components:
         adjustmentDate: { type: string, format: date }
         quantityDelta: { type: integer, format: int64, minimum: -1000000000, maximum: 1000000000, description: Must not be zero. }
         reason: { type: string, minLength: 1, maxLength: 500 }
+    AgentStockIssueInput:
+      type: object
+      additionalProperties: false
+      required: [agentUserId, locationId, issueDate, lines]
+      properties:
+        agentUserId: { type: string, format: uuid }
+        locationId: { type: string, format: uuid }
+        issueDate: { type: string, format: date }
+        lines:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items:
+            type: object
+            additionalProperties: false
+            required: [productId, issuedQuantity]
+            properties:
+              productId: { type: string, format: uuid }
+              issuedQuantity: { type: integer, format: int64, minimum: 1, maximum: 1000000000 }
+    AgentStockReceiptInput:
+      type: object
+      additionalProperties: false
+      required: [lines]
+      properties:
+        lines:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items:
+            type: object
+            additionalProperties: false
+            required: [productId, receivedQuantity]
+            properties:
+              productId: { type: string, format: uuid }
+              receivedQuantity: { type: integer, format: int64, minimum: 0, maximum: 1000000000 }
+        varianceReason: { type: string, maxLength: 500, description: Required if any received quantity differs from the issued quantity. }
     ProductionInput:
       type: object
       additionalProperties: false

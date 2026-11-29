@@ -25,6 +25,8 @@ const (
 	PermissionStockIssue         Permission = "stock.issue"
 	PermissionStockAdjust        Permission = "stock.adjust"
 	PermissionStockCount         Permission = "stock.count"
+	PermissionAgentStockRead     Permission = "agent_stock.read"
+	PermissionAgentStockConfirm  Permission = "agent_stock.confirm"
 	PermissionSalesRecord        Permission = "sales.record"
 	PermissionSalesReadOwn       Permission = "sales.read_own"
 	PermissionReturnsRecord      Permission = "returns.record"
@@ -57,6 +59,8 @@ var companyPermissions = map[CompanyRole]map[Permission]struct{}{
 		PermissionStockIssue,
 		PermissionStockAdjust,
 		PermissionStockCount,
+		PermissionAgentStockRead,
+		PermissionAgentStockConfirm,
 		PermissionSalesRecord,
 		PermissionSalesReadOwn,
 		PermissionReturnsRecord,
@@ -83,6 +87,8 @@ var companyPermissions = map[CompanyRole]map[Permission]struct{}{
 		PermissionStockIssue,
 		PermissionStockAdjust,
 		PermissionStockCount,
+		PermissionAgentStockRead,
+		PermissionAgentStockConfirm,
 		PermissionSalesRecord,
 		PermissionReturnsRecord,
 		PermissionReturnsConfirm,
@@ -109,11 +115,14 @@ var companyPermissions = map[CompanyRole]map[Permission]struct{}{
 		PermissionStockRead,
 		PermissionProductionRecord,
 		PermissionStockIssue,
+		PermissionAgentStockRead,
 		PermissionReturnsConfirm,
 		PermissionExpensesRecord,
 	),
 	RoleAgent: permissionSet(
 		PermissionProductsRead,
+		PermissionAgentStockRead,
+		PermissionAgentStockConfirm,
 		PermissionSalesReadOwn,
 		PermissionSalesRecord,
 		PermissionReturnsRecord,

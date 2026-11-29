@@ -13,14 +13,15 @@
 			platformRole?: string;
 			memberships: Membership[];
 		};
-		active: 'overview' | 'products' | 'stock' | 'production' | 'profile' | 'setup' | 'accounting' | 'team';
+		active: 'overview' | 'products' | 'stock' | 'production' | 'agents' | 'profile' | 'setup' | 'accounting' | 'team';
+		selectedCompanyId?: string;
+		onSelectCompany?: (companyId: string) => void;
 	}
 
-	let { session, active }: Props = $props();
+	let { session, active, selectedCompanyId, onSelectCompany }: Props = $props();
 
 	const sections = [
 		{ name: 'Sales', mark: 'SA', roles: ['owner', 'manager', 'accountant', 'agent'] },
-		{ name: 'Agents', mark: 'AG', roles: ['owner', 'manager', 'accountant', 'agent'] },
 		{ name: 'Stock', mark: 'ST', roles: ['owner', 'manager', 'warehouse', 'agent'] },
 		{ name: 'Production', mark: 'PR', roles: ['owner', 'manager', 'warehouse'] },
 		{ name: 'Money', mark: 'MO', roles: ['owner', 'manager', 'accountant', 'agent'] },
@@ -43,15 +44,36 @@
 		<img src={logoUrl} alt="Sweet Life Group of Company" class="block h-full w-full object-contain" />
 	</div>
 
-	<div class="my-5 flex items-center gap-3 rounded-xl border border-white/20 px-3 py-3 max-md:hidden">
-		<span class="size-2 rounded-full bg-sl-leaf" aria-hidden="true"></span>
-		<span class="grid min-w-0 flex-1 gap-0.5">
-			<strong class="truncate text-[0.82rem]">{session.memberships[0]?.name ?? 'Sweet Life'}</strong>
-			<small class="text-xs capitalize text-nav-text/80">
-				{session.memberships[0]?.role ?? 'No company role'}
+	<div class="my-5 rounded-xl border border-white/20 px-3 py-3 max-md:hidden">
+		{#if onSelectCompany && session.memberships.length > 1}
+			<label class="grid gap-1 text-[0.65rem] font-semibold text-nav-text/80" for="workspace-company">
+				Company
+				<select
+					id="workspace-company"
+					value={selectedCompanyId ?? session.memberships[0]?.companyId ?? ''}
+					onchange={(event) => onSelectCompany?.(event.currentTarget.value)}
+					class="min-h-9 min-w-0 rounded-lg border border-white/20 bg-nav-bg px-2 text-xs text-nav-text"
+				>
+					{#each session.memberships as membership (membership.companyId)}
+						<option value={membership.companyId}>{membership.name}</option>
+					{/each}
+				</select>
+			</label>
+			<small class="mt-1 block capitalize text-xs text-nav-text/80">
+				{session.memberships.find((membership) => membership.companyId === selectedCompanyId)?.role ?? session.memberships[0]?.role ?? 'No company role'}
 			</small>
-		</span>
-		<span class="text-nav-text/80" aria-hidden="true">⌄</span>
+		{:else}
+			<div class="flex items-center gap-3">
+				<span class="size-2 rounded-full bg-sl-leaf" aria-hidden="true"></span>
+				<span class="grid min-w-0 flex-1 gap-0.5">
+					<strong class="truncate text-[0.82rem]">{session.memberships.find((membership) => membership.companyId === selectedCompanyId)?.name ?? session.memberships[0]?.name ?? 'Sweet Life'}</strong>
+					<small class="text-xs capitalize text-nav-text/80">
+						{session.memberships.find((membership) => membership.companyId === selectedCompanyId)?.role ?? session.memberships[0]?.role ?? 'No company role'}
+					</small>
+				</span>
+				<span class="text-nav-text/80" aria-hidden="true">⌄</span>
+			</div>
+		{/if}
 	</div>
 
 	<nav
@@ -99,6 +121,16 @@
 			>
 				<span class="w-6 text-center text-[0.64rem] font-bold" aria-hidden="true">PR</span>
 				<span>Production</span>
+			</a>
+		{/if}
+		{#if session.memberships.some((membership) => ['owner', 'manager', 'warehouse', 'agent'].includes(membership.role))}
+			<a
+				href="/agents"
+				class={active === 'agents' ? activeLinkClasses : idleLinkClasses}
+				aria-current={active === 'agents' ? 'page' : undefined}
+			>
+				<span class="w-6 text-center text-[0.64rem] font-bold" aria-hidden="true">AG</span>
+				<span>Agents</span>
 			</a>
 		{/if}
 		{#each sections.filter((section) => !['Stock', 'Production'].includes(section.name) && session.memberships.some((membership) => section.roles.includes(membership.role))) as section}

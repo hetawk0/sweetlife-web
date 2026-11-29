@@ -423,3 +423,216 @@ func isLoopbackHost(host string) bool {
 	ip := net.ParseIP(host)
 	return ip != nil && ip.IsLoopback()
 }
+
+func TestPostgresAgentStockIssueAndReceiptAreAtomicAndIdempotent(t *testing.T) {
+	ctx, pool := openInventoryTestDatabase(t)
+	repository, err := NewRepository(pool)
+	if err != nil {
+		t.Fatalf("create inventory repository: %v", err)
+	}
+	service, err := NewAgentStockService(repository)
+	if err != nil {
+		t.Fatalf("create agent stock service: %v", err)
+	}
+	inventoryService, err := NewService(repository)
+	if err != nil {
+		t.Fatalf("create inventory service: %v", err)
+	}
+	companyID, actorID := ensureInventoryTestCompany(t, ctx, pool)
+	productRepository, err := products.NewRepository(pool)
+	if err != nil {
+		t.Fatalf("create product repository: %v", err)
+	}
+	productService, err := products.NewService(productRepository)
+	if err != nil {
+		t.Fatalf("create product service: %v", err)
+	}
+	productIDs := make([]string, 2)
+	for index := range productIDs {
+		sku := "AGT-" + strings.ToUpper(strings.ReplaceAll(uuid.NewString(), "-", "")[:12])
+		product, err := productService.Create(ctx, companyID, actorID, "agent-product-"+uuid.NewString(), "",
+			products.ProductInput{
+				SKU: sku, Name: "Agent issue water " + sku, PackageSize: "500 ml", Unit: "bottle",
+			})
+		if err != nil {
+			t.Fatalf("create agent issue product: %v", err)
+		}
+		productIDs[index] = product.ID
+	}
+	location, err := inventoryService.CreateLocation(ctx, companyID, actorID, "agent-location-"+uuid.NewString(), "",
+		LocationInput{Name: "Agent issue warehouse " + uuid.NewString()})
+	if err != nil {
+		t.Fatalf("create agent issue location: %v", err)
+	}
+	for _, productID := range productIDs {
+		sourceID := uuid.NewString()
+		if _, err := pool.Exec(ctx, `
+			INSERT INTO inventory_movements (
+				company_id, location_id, product_id, source_type, source_id,
+				movement_type, quantity_delta, occurred_on, created_by
+			)
+			VALUES ($1, $2, $3, 'production', $4, 'production_in', 20, current_date, $5)
+		`, companyID, location.ID, productID, sourceID, actorID); err != nil {
+			t.Fatalf("seed warehouse stock: %v", err)
+		}
+	}
+	agentID := uuid.NewString()
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO users (id, full_name, email, password_hash, platform_role, email_verified_at)
+		VALUES ($1, $2, $3, 'unused-test-hash', 'user', now())
+	`, agentID, "Agent Stock "+agentID[:8], "agent-stock-"+agentID+"@example.test"); err != nil {
+		t.Fatalf("create agent stock member: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO memberships (company_id, user_id, role, status)
+		VALUES ($1, $2, 'agent', 'active')
+	`, companyID, agentID); err != nil {
+		t.Fatalf("create agent membership: %v", err)
+	}
+	otherAgentID := uuid.NewString()
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO users (id, full_name, email, password_hash, platform_role, email_verified_at)
+		VALUES ($1, $2, $3, 'unused-test-hash', 'user', now())
+	`, otherAgentID, "Agent Stock Backup "+otherAgentID[:8], "agent-stock-backup-"+otherAgentID+"@example.test"); err != nil {
+		t.Fatalf("create second agent stock member: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO memberships (company_id, user_id, role, status)
+		VALUES ($1, $2, 'agent', 'active')
+	`, companyID, otherAgentID); err != nil {
+		t.Fatalf("create second agent membership: %v", err)
+	}
+	agents, err := service.ListAgents(ctx, companyID, AgentStockAgentQuery{
+		Page: httpapi.PageQuery{Limit: 1}, Search: "Agent Stock",
+	})
+	if err != nil || agents.TotalCount != 2 || len(agents.Items) != 1 || agents.Page.NextCursor == nil {
+		t.Fatalf("list active agent = %#v, error %v", agents, err)
+	}
+	agentPageTwo, err := service.ListAgents(ctx, companyID, AgentStockAgentQuery{
+		Page: httpapi.PageQuery{Limit: 1, Cursor: *agents.Page.NextCursor}, Search: "Agent Stock",
+	})
+	if err != nil || len(agentPageTwo.Items) != 1 || agentPageTwo.Items[0].UserID == agents.Items[0].UserID ||
+		agentPageTwo.Page.NextCursor != nil {
+		t.Fatalf("second active agent page = %#v, error %v", agentPageTwo, err)
+	}
+	input := AgentStockIssueInput{
+		AgentUserID: agentID,
+		LocationID:  location.ID,
+		IssueDate:   time.Now().Format("2006-01-02"),
+		Lines: []AgentStockIssueLineInput{
+			{ProductID: productIDs[0], IssuedQuantity: 8},
+			{ProductID: productIDs[1], IssuedQuantity: 5},
+		},
+	}
+	issueKey := "agent-issue-" + uuid.NewString()
+	issue, err := service.CreateIssue(ctx, companyID, actorID, issueKey, "agent-stock-integration", input)
+	if err != nil || !issue.Created || issue.Status != "awaiting_receipt" || len(issue.Lines) != 2 {
+		t.Fatalf("create agent issue = %#v, error %v", issue, err)
+	}
+	replayedIssue, err := service.CreateIssue(ctx, companyID, actorID, issueKey, "agent-stock-integration", input)
+	if err != nil || replayedIssue.Created || replayedIssue.ID != issue.ID {
+		t.Fatalf("replay agent issue = %#v, error %v", replayedIssue, err)
+	}
+	secondIssueInput := AgentStockIssueInput{
+		AgentUserID: agentID,
+		LocationID:  location.ID,
+		IssueDate:   time.Now().AddDate(0, 0, -1).Format("2006-01-02"),
+		Lines:       []AgentStockIssueLineInput{{ProductID: productIDs[0], IssuedQuantity: 2}},
+	}
+	secondIssue, err := service.CreateIssue(
+		ctx, companyID, actorID, "agent-issue-"+uuid.NewString(), "agent-stock-integration", secondIssueInput,
+	)
+	if err != nil || secondIssue.ID == issue.ID {
+		t.Fatalf("create second agent issue = %#v, error %v", secondIssue, err)
+	}
+	issuePage, err := service.ListIssues(ctx, companyID, AgentStockIssueQuery{
+		Page: httpapi.PageQuery{Limit: 1}, AgentUserID: agentID, Status: "all",
+	})
+	if err != nil || issuePage.TotalCount != 2 || len(issuePage.Items) != 1 ||
+		issuePage.Items[0].ID != issue.ID || issuePage.Page.NextCursor == nil {
+		t.Fatalf("list agent issues = %#v, error %v", issuePage, err)
+	}
+	issuePageTwo, err := service.ListIssues(ctx, companyID, AgentStockIssueQuery{
+		Page: httpapi.PageQuery{Limit: 1, Cursor: *issuePage.Page.NextCursor},
+		AgentUserID: agentID, Status: "all",
+	})
+	if err != nil || len(issuePageTwo.Items) != 1 || issuePageTwo.Items[0].ID != secondIssue.ID ||
+		issuePageTwo.Page.NextCursor != nil {
+		t.Fatalf("second agent issue page = %#v, error %v", issuePageTwo, err)
+	}
+	beforeReceipt, err := service.ListBalances(ctx, companyID, agentID, AgentStockBalanceQuery{
+		Page: httpapi.PageQuery{Limit: 10}, Status: "all",
+	})
+	if err != nil || beforeReceipt.TotalCount != 0 || len(beforeReceipt.Items) != 0 {
+		t.Fatalf("agent stock before receipt = %#v, error %v", beforeReceipt, err)
+	}
+	receipt := AgentStockReceiptInput{
+		Lines: []AgentStockReceiptLineInput{
+			{ProductID: productIDs[0], ReceivedQuantity: 7},
+			{ProductID: productIDs[1], ReceivedQuantity: 5},
+		},
+		VarianceReason: "One bottle was damaged during dispatch.",
+	}
+	receiptKey := "agent-receipt-" + uuid.NewString()
+	withoutReason := receipt
+	withoutReason.VarianceReason = ""
+	if _, err := service.ConfirmReceipt(
+		ctx, companyID, agentID, agentID, issue.ID, receiptKey, "agent-stock-integration", withoutReason,
+	); !errors.Is(err, ErrInvalidRequest) {
+		t.Fatalf("confirm receipt without variance reason error = %v, want invalid request", err)
+	}
+	confirmed, err := service.ConfirmReceipt(
+		ctx, companyID, agentID, agentID, issue.ID, receiptKey, "agent-stock-integration", receipt,
+	)
+	if err != nil || confirmed.Status != "received_variance" || confirmed.TotalReceivedQuantity != 12 {
+		t.Fatalf("confirm agent receipt = %#v, error %v", confirmed, err)
+	}
+	replayedReceipt, err := service.ConfirmReceipt(
+		ctx, companyID, agentID, agentID, issue.ID, receiptKey, "agent-stock-integration", receipt,
+	)
+	if err != nil || replayedReceipt.ID != issue.ID || replayedReceipt.Status != "received_variance" {
+		t.Fatalf("replay agent receipt = %#v, error %v", replayedReceipt, err)
+	}
+	agentBalances, err := service.ListBalances(ctx, companyID, agentID, AgentStockBalanceQuery{
+		Page: httpapi.PageQuery{Limit: 10}, Status: "all",
+	})
+	if err != nil || agentBalances.TotalCount != 2 || len(agentBalances.Items) != 2 {
+		t.Fatalf("agent balances after receipt = %#v, error %v", agentBalances, err)
+	}
+	receivedByProduct := map[string]int64{}
+	for _, balance := range agentBalances.Items {
+		receivedByProduct[balance.ProductID] = balance.QuantityOnHand
+	}
+	if receivedByProduct[productIDs[0]] != 7 || receivedByProduct[productIDs[1]] != 5 {
+		t.Fatalf("agent stock quantities = %#v", receivedByProduct)
+	}
+	warehouseBalances, err := inventoryService.ListBalances(ctx, companyID, BalanceQuery{
+		Page: httpapi.PageQuery{Limit: 10}, LocationID: location.ID, Status: "all",
+	})
+	if err != nil {
+		t.Fatalf("warehouse balances after issue = %#v, error %v", warehouseBalances, err)
+	}
+	warehouseByProduct := map[string]int64{}
+	for _, balance := range warehouseBalances.Items {
+		warehouseByProduct[balance.ProductID] = balance.QuantityOnHand
+	}
+	if warehouseByProduct[productIDs[0]] != 10 || warehouseByProduct[productIDs[1]] != 15 {
+		t.Fatalf("warehouse stock quantities = %#v", warehouseByProduct)
+	}
+	var movementCount, auditCount int
+	if err := pool.QueryRow(ctx, `
+		SELECT count(*) FROM agent_stock_movements
+		WHERE company_id = $1 AND source_id = $2 AND source_type = 'issue_receipt'
+	`, companyID, issue.ID).Scan(&movementCount); err != nil {
+		t.Fatalf("count agent receipt movements: %v", err)
+	}
+	if err := pool.QueryRow(ctx, `
+		SELECT count(*) FROM audit_log
+		WHERE company_id = $1 AND entity_type = 'agent_stock_issue' AND entity_id = $2
+	`, companyID, issue.ID).Scan(&auditCount); err != nil {
+		t.Fatalf("count agent issue audit events: %v", err)
+	}
+	if movementCount != 2 || auditCount != 2 {
+		t.Fatalf("agent stock movement/audit counts = %d/%d, want 2/2", movementCount, auditCount)
+	}
+}

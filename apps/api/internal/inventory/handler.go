@@ -407,6 +407,10 @@ func (handler *HTTPHandler) invalidQuery(w http.ResponseWriter, r *http.Request)
 }
 
 func (handler *HTTPHandler) writeError(w http.ResponseWriter, r *http.Request, err error) {
+	writeInventoryError(w, r, err)
+}
+
+func writeInventoryError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, ErrInvalidRequest):
 		httpapi.WriteProblem(w, r, http.StatusBadRequest, "Bad Request", "The inventory request is invalid.")
@@ -415,7 +419,7 @@ func (handler *HTTPHandler) writeError(w http.ResponseWriter, r *http.Request, e
 	case errors.Is(err, ErrLocationConflict):
 		httpapi.WriteProblem(w, r, http.StatusConflict, "Conflict", "An inventory location with this name already exists.")
 	case errors.Is(err, ErrInsufficientStock):
-		httpapi.WriteProblem(w, r, http.StatusConflict, "Conflict", "This adjustment would make the stock quantity negative or exceed the supported balance.")
+		httpapi.WriteProblem(w, r, http.StatusConflict, "Conflict", "The requested stock movement exceeds available stock or the supported balance.")
 	case errors.Is(err, ErrConflict):
 		httpapi.WriteProblem(w, r, http.StatusConflict, "Conflict", "The inventory record cannot be changed in its current state.")
 	case errors.Is(err, ErrIdempotency):

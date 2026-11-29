@@ -175,6 +175,15 @@ func Run() error {
 			return err
 		}
 		routes.Inventory = inventoryHandler.Routes()
+		agentStockService, err := inventory.NewAgentStockService(inventoryRepository)
+		if err != nil {
+			return err
+		}
+		agentStockHandler, err := inventory.NewAgentStockHTTPHandler(authHandler, agentStockService)
+		if err != nil {
+			return err
+		}
+		routes.AgentStock = agentStockHandler.Routes()
 	}
 
 	server := &http.Server{

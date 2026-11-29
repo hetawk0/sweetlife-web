@@ -293,14 +293,21 @@ func TestInventoryHandlersTakePrecedenceOverCompanyFallback(t *testing.T) {
 		{http.MethodPost, "/api/v1/companies/test/inventory/adjustments"},
 		{http.MethodGet, "/api/v1/companies/test/inventory/adjustments/adjustment-id"},
 		{http.MethodPost, "/api/v1/companies/test/inventory/adjustments/adjustment-id/approval"},
+		{http.MethodGet, "/api/v1/companies/test/agents"},
+		{http.MethodGet, "/api/v1/companies/test/inventory/agent-issues"},
+		{http.MethodPost, "/api/v1/companies/test/inventory/agent-issues"},
+		{http.MethodGet, "/api/v1/companies/test/inventory/agent-issues/issue-id"},
+		{http.MethodPost, "/api/v1/companies/test/inventory/agent-issues/issue-id/receipt"},
+		{http.MethodGet, "/api/v1/companies/test/inventory/agent-stock"},
 		{http.MethodGet, "/api/v1/companies/test/production-runs"},
 		{http.MethodPost, "/api/v1/companies/test/production-runs"},
 		{http.MethodPost, "/api/v1/companies/test/production-runs/run-id/approval"},
 	} {
 		response := httptest.NewRecorder()
 		NewServer(nil, site, APIHandlers{
-			Companies: companyHandler,
-			Inventory: inventoryHandler,
+			Companies:  companyHandler,
+			Inventory:  inventoryHandler,
+			AgentStock: inventoryHandler,
 		}).ServeHTTP(response, httptest.NewRequest(test.method, test.path, nil))
 		if response.Code != http.StatusNoContent || response.Header().Get("X-Inventory-Path") != test.path {
 			t.Fatalf("inventory route %s %s status = %d", test.method, test.path, response.Code)

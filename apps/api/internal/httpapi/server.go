@@ -22,6 +22,7 @@ type APIHandlers struct {
 	Accounting    http.Handler
 	Products      http.Handler
 	Inventory     http.Handler
+	AgentStock    http.Handler
 	AfterMutation func(context.Context) error
 }
 
@@ -64,6 +65,13 @@ func NewServer(database Database, site http.Handler, routes APIHandlers) http.Ha
 		mux.Handle("/api/v1/companies/{companyID}/inventory/adjustments/{adjustmentID}/approval", routes.Inventory)
 		mux.Handle("/api/v1/companies/{companyID}/production-runs", routes.Inventory)
 		mux.Handle("/api/v1/companies/{companyID}/production-runs/{runID}/approval", routes.Inventory)
+	}
+	if routes.AgentStock != nil {
+		mux.Handle("/api/v1/companies/{companyID}/agents", routes.AgentStock)
+		mux.Handle("/api/v1/companies/{companyID}/inventory/agent-issues", routes.AgentStock)
+		mux.Handle("/api/v1/companies/{companyID}/inventory/agent-issues/{issueID}", routes.AgentStock)
+		mux.Handle("/api/v1/companies/{companyID}/inventory/agent-issues/{issueID}/receipt", routes.AgentStock)
+		mux.Handle("/api/v1/companies/{companyID}/inventory/agent-stock", routes.AgentStock)
 	}
 	mux.HandleFunc("/api", apiNotFound)
 	mux.HandleFunc("/api/", apiNotFound)
