@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: Sweet Life API
   version: 1.0.0
-  description: Versioned API. Identity, business setup, accounting, product catalogue, production, warehouse stock, stock adjustments, and agent stock issue/receipt workflows are implemented. Sales, agent settlement, and related water operations remain in progress.
+  description: Versioned API. Identity, business setup, accounting, product catalogue, production, warehouse stock, stock adjustments, and agent stock issue/receipt workflows are implemented. Funds requests and expenses are documented as planned contracts but are not live; payments, daily reports, sales and agent settlement remain planned and unavailable until implemented.
 servers:
   - url: /
 paths:
@@ -1411,6 +1411,417 @@ paths:
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
         "409": { $ref: "#/components/responses/Problem" }
+  /api/v1/companies/{companyID}/fund-requests:
+    x-implementation-status: planned
+    get:
+      operationId: listCompanyFundRequests
+      summary: List fund requests visible to the caller
+      description: Planned contract. Requires fund_requests.read. Requesters see only their own records; authorized reviewers see company requests. Results use cursor pagination.
+      tags: [Finance]
+      security: [{ accessCookie: [] }]
+      parameters:
+        - $ref: "#/components/parameters/CompanyID"
+        - { name: status, in: query, schema: { type: string, enum: [submitted, approved, rejected, partially_disbursed, disbursed, partially_reconciled, reconciled] } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+        - { name: cursor, in: query, schema: { type: string, maxLength: 2048 } }
+      responses:
+        "200":
+          description: A role-scoped page of fund requests.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FundRequestPage" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "500": { $ref: "#/components/responses/Problem" }
+    post:
+      operationId: createCompanyFundRequest
+      summary: Submit a request for company funds
+      description: Planned contract. Requires fund_requests.create. Submission creates a request only; it does not disburse money or post a journal.
+      tags: [Finance]
+      security: [{ accessCookie: [] }]
+      parameters:
+        - $ref: "#/components/parameters/CompanyID"
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/Origin"
+        - $ref: "#/components/parameters/CSRF"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/FundRequestInput" }
+      responses:
+        "201":
+          description: The request was submitted.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FundRequest" }
+        "200":
+          description: The idempotency key replayed a completed request.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FundRequest" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        "500": { $ref: "#/components/responses/Problem" }
+  /api/v1/companies/{companyID}/fund-requests/{requestID}:
+    x-implementation-status: planned
+    get:
+      operationId: getCompanyFundRequest
+      summary: Get an authorized fund request
+      description: Planned contract. Requires fund_requests.read; requesters may read only their own request.
+      tags: [Finance]
+      security: [{ accessCookie: [] }]
+      parameters:
+        - $ref: "#/components/parameters/CompanyID"
+        - name: requestID
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: The fund request and current advance totals.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FundRequest" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "500": { $ref: "#/components/responses/Problem" }
+  /api/v1/companies/{companyID}/fund-requests/{requestID}/approval:
+    x-implementation-status: planned
+    post:
+      operationId: decideCompanyFundRequest
+      summary: Approve or reject a fund request
+      description: Planned contract. Requires fund_requests.approve. A requester cannot approve their own request; rejection requires a reason. Approval does not post money.
+      tags: [Finance]
+      security: [{ accessCookie: [] }]
+      parameters:
+        - $ref: "#/components/parameters/CompanyID"
+        - name: requestID
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/Origin"
+        - $ref: "#/components/parameters/CSRF"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/FundRequestDecisionInput" }
+      responses:
+        "200":
+          description: The request decision was recorded.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FundRequest" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        "500": { $ref: "#/components/responses/Problem" }
+  /api/v1/companies/{companyID}/fund-requests/{requestID}/disbursements:
+    x-implementation-status: planned
+    post:
+      operationId: disburseCompanyFundRequest
+      summary: Record an advance disbursement
+      description: Planned contract. Requires payments.record. Disbursement must not exceed the approved undisbursed amount; its currency must match the approved request and selected payment account. It posts debit to staff advances, credit to the payment account, and the source record atomically. An exchange rate and source are required when transaction currency differs from company base currency.
+      tags: [Finance]
+      security: [{ accessCookie: [] }]
+      parameters:
+        - $ref: "#/components/parameters/CompanyID"
+        - name: requestID
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/Origin"
+        - $ref: "#/components/parameters/CSRF"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/FundDisbursementInput" }
+      responses:
+        "201":
+          description: The disbursement and balanced journal were recorded.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FundDisbursement" }
+        "200":
+          description: The idempotency key replayed a completed disbursement.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FundDisbursement" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        "500": { $ref: "#/components/responses/Problem" }
+  /api/v1/companies/{companyID}/fund-requests/{requestID}/reconciliation:
+    x-implementation-status: planned
+    post:
+      operationId: reconcileCompanyFundRequest
+      summary: Reconcile an advance and return unused funds
+      description: Planned contract. Requires fund_requests.reconcile. Return currency and payment-account currency must match the advance currency. The server verifies approved expenses plus returns equal disbursements before closing the advance; a return posts debit to the payment account and credit to staff advances atomically.
+      tags: [Finance]
+      security: [{ accessCookie: [] }]
+      parameters:
+        - $ref: "#/components/parameters/CompanyID"
+        - name: requestID
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/Origin"
+        - $ref: "#/components/parameters/CSRF"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/FundReconciliationInput" }
+      responses:
+        "200":
+          description: The advance was reconciled.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FundRequest" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        "500": { $ref: "#/components/responses/Problem" }
+  /api/v1/companies/{companyID}/expenses:
+    x-implementation-status: planned
+    get:
+      operationId: listCompanyExpenses
+      summary: List authorized company expenses
+      description: Planned contract. Requires expenses.read. Staff see their own records; authorized reviewers see company expenses. Results use cursor pagination.
+      tags: [Finance]
+      security: [{ accessCookie: [] }]
+      parameters:
+        - $ref: "#/components/parameters/CompanyID"
+        - { name: status, in: query, schema: { type: string, enum: [submitted, approved, rejected] } }
+        - { name: from, in: query, schema: { type: string, format: date } }
+        - { name: through, in: query, schema: { type: string, format: date } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+        - { name: cursor, in: query, schema: { type: string, maxLength: 2048 } }
+      responses:
+        "200":
+          description: A role-scoped page of expenses.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ExpensePage" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "500": { $ref: "#/components/responses/Problem" }
+    post:
+      operationId: createCompanyExpense
+      summary: Submit a direct expense or advance expense
+      description: "Planned contract. Requires expenses.record. Exactly one funding source is supplied: a fundRequestID for an advance expense, or a paymentAccountID for a direct expense. An advance expense uses the request currency; a direct expense uses the selected payment-account currency. The expense is not posted until approved."
+      tags: [Finance]
+      security: [{ accessCookie: [] }]
+      parameters:
+        - $ref: "#/components/parameters/CompanyID"
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/Origin"
+        - $ref: "#/components/parameters/CSRF"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ExpenseInput" }
+      responses:
+        "201":
+          description: The expense was submitted for review.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Expense" }
+        "200":
+          description: The idempotency key replayed a completed submission.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Expense" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        "500": { $ref: "#/components/responses/Problem" }
+  /api/v1/companies/{companyID}/expenses/{expenseID}:
+    x-implementation-status: planned
+    get:
+      operationId: getCompanyExpense
+      summary: Get an authorized expense
+      description: Planned contract. Requires expenses.read and returns only records visible to the caller.
+      tags: [Finance]
+      security: [{ accessCookie: [] }]
+      parameters:
+        - $ref: "#/components/parameters/CompanyID"
+        - name: expenseID
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: The expense and its review/posting state.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Expense" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "500": { $ref: "#/components/responses/Problem" }
+  /api/v1/companies/{companyID}/expenses/{expenseID}/approval:
+    x-implementation-status: planned
+    post:
+      operationId: decideCompanyExpense
+      summary: Approve or reject an expense
+      description: "Planned contract. Requires expenses.approve. Rejection requires a reason; the submitter cannot approve their own expense. Approval and source journal posting are atomic: advance expenses debit the expense category and credit staff advances; direct expenses debit the expense category and credit the payment account."
+      tags: [Finance]
+      security: [{ accessCookie: [] }]
+      parameters:
+        - $ref: "#/components/parameters/CompanyID"
+        - name: expenseID
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/Origin"
+        - $ref: "#/components/parameters/CSRF"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ExpenseDecisionInput" }
+      responses:
+        "200":
+          description: The expense decision was recorded.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Expense" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        "500": { $ref: "#/components/responses/Problem" }
+  /api/v1/companies/{companyID}/payment-accounts:
+    x-implementation-status: planned
+    get:
+      operationId: listCompanyPaymentAccounts
+      summary: List eligible company payment accounts
+      description: Planned contract. Requires payments.record. Returns active same-company asset accounts enabled for cash, bank or mobile-money payments, optionally filtered to a transaction currency; never returns another company's accounts.
+      tags: [Finance]
+      security: [{ accessCookie: [] }]
+      parameters:
+        - $ref: "#/components/parameters/CompanyID"
+        - { name: currency, in: query, schema: { type: string, enum: [USD, LRD] } }
+      responses:
+        "200":
+          description: Eligible payment accounts and company base currency.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PaymentAccountPage" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "500": { $ref: "#/components/responses/Problem" }
+  /api/v1/companies/{companyID}/attachments/upload-intents:
+    x-implementation-status: planned
+    post:
+      operationId: createCompanyAttachmentUploadIntent
+      summary: Create a signed upload intent for a receipt
+      description: Planned contract. Requires expenses.record. Uploads go to configured object storage using a short-lived signed URL; the mobile app never receives storage credentials.
+      tags: [Finance]
+      security: [{ accessCookie: [] }]
+      parameters:
+        - $ref: "#/components/parameters/CompanyID"
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/Origin"
+        - $ref: "#/components/parameters/CSRF"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AttachmentUploadIntentInput" }
+      responses:
+        "201":
+          description: A short-lived upload intent was created.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AttachmentUploadIntent" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "413": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        "500": { $ref: "#/components/responses/Problem" }
+  /api/v1/companies/{companyID}/attachments/{attachmentID}/complete:
+    x-implementation-status: planned
+    post:
+      operationId: completeCompanyAttachmentUpload
+      summary: Confirm a receipt upload
+      description: Planned contract. Requires expenses.record. The server verifies the uploaded object and checksum before the attachment can be referenced by an expense.
+      tags: [Finance]
+      security: [{ accessCookie: [] }]
+      parameters:
+        - $ref: "#/components/parameters/CompanyID"
+        - name: attachmentID
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/Origin"
+        - $ref: "#/components/parameters/CSRF"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AttachmentUploadCompleteInput" }
+      responses:
+        "200":
+          description: The uploaded attachment was verified.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Attachment" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        "500": { $ref: "#/components/responses/Problem" }
+  /api/v1/companies/{companyID}/attachments/{attachmentID}/download:
+    x-implementation-status: planned
+    get:
+      operationId: createCompanyAttachmentDownloadLink
+      summary: Get a short-lived receipt download link
+      description: Planned contract. Requires access to the parent expense. The API returns a short-lived signed URL and never exposes storage credentials.
+      tags: [Finance]
+      security: [{ accessCookie: [] }]
+      parameters:
+        - $ref: "#/components/parameters/CompanyID"
+        - name: attachmentID
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: A short-lived receipt download link.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AttachmentDownloadLink" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "500": { $ref: "#/components/responses/Problem" }
   /api/v1/companies/{companyID}/reports/trial-balance:
     get:
       operationId: getCompanyTrialBalance
@@ -2282,6 +2693,222 @@ components:
           type: array
           items: { $ref: "#/components/schemas/JournalEntry" }
         page: { $ref: "#/components/schemas/PageInfo" }
+    FundRequestInput:
+      type: object
+      additionalProperties: false
+      required: [purpose, amountMinor, currency, neededBy]
+      properties:
+        purpose: { type: string, minLength: 3, maxLength: 500 }
+        amountMinor: { type: integer, format: int64, minimum: 1, maximum: 9000000000000000 }
+        currency: { type: string, enum: [USD, LRD] }
+        neededBy: { type: string, format: date }
+        notes: { type: string, maxLength: 2000 }
+    FundRequestDecisionInput:
+      type: object
+      additionalProperties: false
+      required: [decision]
+      oneOf:
+        - properties:
+            decision: { const: approve }
+          required: [approvedAmountMinor]
+        - properties:
+            decision: { const: reject }
+          required: [reason]
+      properties:
+        decision: { type: string, enum: [approve, reject] }
+        approvedAmountMinor: { type: integer, format: int64, minimum: 1, maximum: 9000000000000000, description: Required for approval and cannot exceed the requested amount. }
+        reason: { type: string, maxLength: 1000, description: Required when rejecting. }
+    FundDisbursementInput:
+      type: object
+      additionalProperties: false
+      required: [amountMinor, currency, paymentAccountId, disbursedOn]
+      properties:
+        amountMinor: { type: integer, format: int64, minimum: 1, maximum: 9000000000000000 }
+        currency: { type: string, enum: [USD, LRD], description: Must match the approved request and selected payment account. }
+        paymentAccountId: { type: string, format: uuid }
+        disbursedOn: { type: string, format: date }
+        exchangeRate: { type: string, pattern: "^[0-9]+(\\.[0-9]{1,8})?$", description: Required when transaction and company base currencies differ. }
+        exchangeRateSource: { type: string, maxLength: 120, description: Required when an exchange rate is supplied. }
+        notes: { type: string, maxLength: 1000 }
+    FundReconciliationInput:
+      type: object
+      additionalProperties: false
+      required: [returnedAmountMinor, reconciledOn]
+      properties:
+        returnedAmountMinor: { type: integer, format: int64, minimum: 0, maximum: 9000000000000000 }
+        paymentAccountId: { type: string, format: uuid, description: Required when returnedAmountMinor is greater than zero. }
+        reconciledOn: { type: string, format: date }
+        notes: { type: string, maxLength: 1000 }
+    FundRequest:
+      type: object
+      required: [id, companyId, requestedBy, purpose, amountMinor, currency, neededBy, status, approvedAmountMinor, disbursedAmountMinor, approvedExpenseAmountMinor, returnedAmountMinor, remainingAdvanceMinor, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        companyId: { type: string, format: uuid }
+        requestedBy: { type: string, format: uuid }
+        purpose: { type: string }
+        amountMinor: { type: integer, format: int64 }
+        currency: { type: string, enum: [USD, LRD] }
+        neededBy: { type: string, format: date }
+        status: { type: string, enum: [submitted, approved, rejected, partially_disbursed, disbursed, partially_reconciled, reconciled] }
+        approvedAmountMinor: { type: [integer, "null"], format: int64 }
+        decisionReason: { type: [string, "null"] }
+        disbursedAmountMinor: { type: integer, format: int64, minimum: 0 }
+        approvedExpenseAmountMinor: { type: integer, format: int64, minimum: 0 }
+        returnedAmountMinor: { type: integer, format: int64, minimum: 0 }
+        remainingAdvanceMinor: { type: integer, format: int64, minimum: 0 }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    FundRequestPage:
+      type: object
+      required: [items, page, totalCount]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/FundRequest" }
+        page: { $ref: "#/components/schemas/PageInfo" }
+        totalCount: { type: integer, minimum: 0 }
+    FundDisbursement:
+      type: object
+      required: [id, requestId, amountMinor, currency, paymentAccountId, disbursedOn, journalEntryId, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        requestId: { type: string, format: uuid }
+        amountMinor: { type: integer, format: int64, minimum: 1 }
+        currency: { type: string, enum: [USD, LRD] }
+        paymentAccountId: { type: string, format: uuid }
+        disbursedOn: { type: string, format: date }
+        journalEntryId: { type: string, format: uuid }
+        createdAt: { type: string, format: date-time }
+    ExpenseInput:
+      type: object
+      additionalProperties: false
+      required: [spentOn, expenseAccountId, amountMinor, currency, payee, description, receiptAttachmentIds]
+      oneOf:
+        - required: [fundRequestId]
+          not: { required: [paymentAccountId] }
+        - required: [paymentAccountId]
+          not: { required: [fundRequestId] }
+      properties:
+        spentOn: { type: string, format: date }
+        expenseAccountId: { type: string, format: uuid }
+        amountMinor: { type: integer, format: int64, minimum: 1, maximum: 9000000000000000 }
+        currency: { type: string, enum: [USD, LRD], description: For advance expenses this must match the request currency; for direct expenses it must match the payment-account currency. Supply exchangeRate and exchangeRateSource when it differs from company base currency. }
+        payee: { type: string, minLength: 1, maxLength: 200 }
+        description: { type: string, minLength: 3, maxLength: 1000 }
+        fundRequestId: { type: string, format: uuid }
+        paymentAccountId: { type: string, format: uuid }
+        receiptAttachmentIds:
+          type: array
+          minItems: 1
+          maxItems: 10
+          uniqueItems: true
+          items: { type: string, format: uuid }
+        exchangeRate: { type: string, pattern: "^[0-9]+(\\.[0-9]{1,8})?$", description: Required when transaction and company base currencies differ. }
+        exchangeRateSource: { type: string, maxLength: 120, description: Required when an exchange rate is supplied. }
+        notes: { type: string, maxLength: 2000 }
+    ExpenseDecisionInput:
+      type: object
+      additionalProperties: false
+      required: [decision]
+      oneOf:
+        - properties:
+            decision: { const: approve }
+        - properties:
+            decision: { const: reject }
+          required: [reason]
+      properties:
+        decision: { type: string, enum: [approve, reject] }
+        reason: { type: string, maxLength: 1000, description: Required when rejecting. }
+    Expense:
+      type: object
+      required: [id, companyId, submittedBy, spentOn, expenseAccountId, amountMinor, currency, payee, description, fundingSource, receiptAttachments, status, journalEntryId, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        companyId: { type: string, format: uuid }
+        submittedBy: { type: string, format: uuid }
+        spentOn: { type: string, format: date }
+        expenseAccountId: { type: string, format: uuid }
+        amountMinor: { type: integer, format: int64 }
+        currency: { type: string, enum: [USD, LRD] }
+        payee: { type: string }
+        description: { type: string }
+        fundingSource: { type: string, enum: [advance, direct_payment] }
+        fundRequestId: { type: [string, "null"], format: uuid }
+        paymentAccountId: { type: [string, "null"], format: uuid }
+        receiptAttachments:
+          type: array
+          items: { $ref: "#/components/schemas/Attachment" }
+        status: { type: string, enum: [submitted, approved, rejected] }
+        decisionReason: { type: [string, "null"] }
+        journalEntryId: { type: [string, "null"], format: uuid }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    ExpensePage:
+      type: object
+      required: [items, page, totalCount]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/Expense" }
+        page: { $ref: "#/components/schemas/PageInfo" }
+        totalCount: { type: integer, minimum: 0 }
+    PaymentAccountPage:
+      type: object
+      required: [items, baseCurrency]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/PaymentAccount" }
+        baseCurrency: { type: string, enum: [USD, LRD] }
+    PaymentAccount:
+      type: object
+      required: [id, name, currency, isActive]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        currency: { type: string, enum: [USD, LRD] }
+        isActive: { type: boolean }
+    AttachmentUploadIntentInput:
+      type: object
+      additionalProperties: false
+      required: [fileName, contentType, sizeBytes, checksumSha256]
+      properties:
+        fileName: { type: string, minLength: 1, maxLength: 255 }
+        contentType: { type: string, enum: [image/jpeg, image/png, application/pdf] }
+        sizeBytes: { type: integer, minimum: 1 }
+        checksumSha256: { type: string, pattern: "^[A-Fa-f0-9]{64}$" }
+    AttachmentUploadCompleteInput:
+      type: object
+      additionalProperties: false
+      required: [checksumSha256]
+      properties:
+        checksumSha256: { type: string, pattern: "^[A-Fa-f0-9]{64}$" }
+    AttachmentUploadIntent:
+      type: object
+      required: [attachmentId, uploadUrl, requiredHeaders, expiresAt]
+      properties:
+        attachmentId: { type: string, format: uuid }
+        uploadUrl: { type: string, format: uri }
+        requiredHeaders:
+          type: object
+          additionalProperties: { type: string }
+        expiresAt: { type: string, format: date-time }
+    Attachment:
+      type: object
+      required: [id, fileName, contentType, sizeBytes, uploadedAt]
+      properties:
+        id: { type: string, format: uuid }
+        fileName: { type: string }
+        contentType: { type: string, enum: [image/jpeg, image/png, application/pdf] }
+        sizeBytes: { type: integer, minimum: 1 }
+        uploadedAt: { type: string, format: date-time }
+    AttachmentDownloadLink:
+      type: object
+      required: [downloadUrl, expiresAt]
+      properties:
+        downloadUrl: { type: string, format: uri }
+        expiresAt: { type: string, format: date-time }
     PageInfo:
       type: object
       required: [limit, nextCursor]
@@ -2306,6 +2933,17 @@ components:
         requestId:
           type: string
           format: uuid
+        errors:
+          type: array
+          description: Present for field-level validation failures.
+          items: { $ref: "#/components/schemas/FieldError" }
+    FieldError:
+      type: object
+      required: [field, code, message]
+      properties:
+        field: { type: string }
+        code: { type: string, enum: [required, invalid, out_of_range, not_available, conflict] }
+        message: { type: string }
   responses:
     Problem:
       description: RFC 9457-style problem response.

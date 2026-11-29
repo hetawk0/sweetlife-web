@@ -13,6 +13,8 @@
 > **Mobile implementation status (2026-11-30).** The Flutter app now has secure sign-in/MFA, a brand-aligned responsive shell, company switching, role-aware navigation and an owner-facing dashboard layout. Navigation and company selection adapt to iOS and Android conventions. It is not yet a field-ready operations app: business workflows, mobile reports, local business-record storage and PowerSync are not connected. Dashboard values remain unavailable until authorized reporting endpoints return real, company-scoped data; never substitute sample values. The Go API has product, inventory and agent-stock capabilities, but the Flutter client does not yet consume them. Platform `SuperAdmin` access remains separate from company roles and does not by itself grant access to company books (7.7, 9.1).
 >
 > **MFA product decision (2026-11-30).** MFA is optional, off by default, and controlled by each user in their own account. A system-wide Super Admin policy must not force enrollment or verification. The current API and web settings still contain a global enforcement control, and the Flutter app has no self-service MFA settings yet; replace that legacy behavior before considering this requirement implemented (2.3, 6.1, 9.1).
+>
+> **Finance/mobile handoff (2026-11-30).** First workflow: staff funds requests, manager/owner decisions, separate disbursement as an advance, expense capture with receipts, and advance reconciliation. The request itself is not a ledger expense. The current API has no funds-request, payment, expense or daily-report endpoints; the OpenAPI additions are a handoff contract, not implemented routes. Mobile work follows API implementation. PostgreSQL remains server-side behind the Go API; phones use an on-device SQLite store for authorized offline data and queued writes, never a database URL or direct PostgreSQL connection (2.4, 2.7, 4.1, 4.9, 6.3, 9.6).
 
 ## 0. How to use this pack
 
@@ -129,7 +131,7 @@ Observations that shape our design:
 | D11 | Design tokens (colours, type, spacing) are defined once in `packages/ui-tokens`, taken from the Sweet Life Group logo (7.3), and generated for web and mobile. | Consistent look, one place to change, and the brand is correct from the first build. |
 | D12 | The first release is deployed on a managed cloud host with daily encrypted backups. | Reliability for a remote owner. |
 | D13 | The owner and managers use a **browser-based web dashboard**: no installation, works on laptop, tablet and phone browsers, and updates for everyone at once. | Easiest access from China and for any future manager. |
-| D14 | PostgreSQL is the only server-side database. Phones never connect to it directly; they talk to the API. Each phone keeps a small **on-device offline store** (a cache and queue, not a second database to manage) so agents can record work with no signal. **The client has confirmed that the offline store is wanted.** | PostgreSQL cannot run on a phone and must not be exposed to the internet; the offline store protects against lost sales when signal drops. |
+| D14 | PostgreSQL is the only server-side database. Phones never connect to it directly; they talk to the API. Each phone keeps a small **on-device SQLite offline store** (a cache and queue, not a second server database to manage) so staff can record work with no signal. The mobile app contains no database URL or server credentials. **The client has confirmed this architecture.** | PostgreSQL stays private behind the API; SQLite protects against lost work when signal drops. |
 | D15 | **USD and LRD are both supported (confirmed).** USD is the proposed reporting (base) currency **(Confirm)**. Every transaction keeps its own currency, the rate used and the base-currency amount. | Dual-currency trading is how the business operates; the owner needs consistent totals. |
 | D16 | Mobile sync uses a dedicated sync engine, **PowerSync recommended** (validated in a short technical spike in phase 0, see 10.6), which streams PostgreSQL changes down to each phone's on-device store. It reads PostgreSQL through logical replication, decides which rows each user receives using **Sync Streams** (the current approach; the older "Sync Rules" are legacy), and can run as **PowerSync Cloud** or **self-hosted** (Open Edition, free but operated by us); the choice is made after the spike on cost, reliability and effort (4.7). Changes made on the phone are queued and sent up through **our own API**, so the posting engine, permissions and audit log still run on the server. A custom-built sync (section 9.6) is the fallback. | Fast, reliable two-way sync without building the hard parts ourselves, while keeping all business rules on the server (A-01, A-02). |
 | D17 | **Mobile framework: Flutter (Dart)** for both iPhone and Android, with Android as the priority platform. | Android accounts for roughly 87% of mobile traffic in Liberia (StatCounter, August 2026), so most agents will be on budget and older Android phones. Flutter draws its own interface, so screens look and behave the same across Android versions and phone brands, and it runs well on low-cost hardware. It has a mature offline store and a PowerSync SDK for sync (D16). The generated OpenAPI client (A-08) removes most of the benefit of sharing TypeScript with the web dashboard. |
@@ -217,9 +219,17 @@ This SRS defines what the system must do. "Shall" means mandatory. Each requirem
 | FR-PAY-01 | Payment accounts: cash on hand, bank accounts, mobile-money wallets; each with currency and opening balance. | MVP |
 | FR-PAY-02 | Record money received (from customer or agent) and money paid (to supplier or for expense), applied to invoices or balances. | MVP |
 | FR-PAY-03 | Transfer between payment accounts (for example, agent remittance deposited to bank). | MVP |
-| FR-EXP-01 | Record expenses with date, category (account), amount, currency, payment account, payee, responsible person, description and receipt photo. | MVP |
-| FR-EXP-02 | Expense approval workflow: submitted, approved, rejected; thresholds configurable. | P1 |
+| FR-EXP-01 | Record expenses with date, category (account), amount, currency, payee, responsible user, description and receipt; direct expenses reference a payment account, while advance expenses reference a fund request. | MVP |
+| FR-EXP-02 | Expense approval workflow: submitted, approved or rejected by an Owner/Manager; rejection requires a reason, self-approval is forbidden, and approval posts the balanced journal atomically. | MVP |
 | FR-EXP-03 | Recurring expenses (for example, rent, fuel allowance). | P1 |
+| FR-FND-01 | Staff can request company funds with a purpose, amount, currency and needed-by date, and see the request status and decision reason. A request is not an expense and creates no ledger entry. | MVP |
+| FR-FND-02 | An authorized Owner or Manager can approve or reject a request with an audit trail; rejection requires a reason and nobody may approve their own request. | MVP |
+| FR-FND-03 | Disbursement is a separate, idempotent action against an eligible company payment account. Each disbursement posts debit to the staff-advance asset and credit to that payment account; total disbursement cannot exceed the approved amount. | MVP |
+| FR-FND-04 | Staff record actual expenses against an advance with date, expense account, amount, currency, payee, description and receipt; an approved expense debits the expense account and credits the advance. Direct expenses use a company payment account instead. | MVP |
+| FR-FND-05 | Reconciliation records returned unused funds against a company payment account and closes the advance only when approved expenses plus returns equal disbursements. Overspend must be submitted as a separate expense for approval. | MVP |
+| FR-FND-06 | Staff can see only their own fund requests, disbursements and expenses; authorized finance reviewers can see company records and outstanding advances. Every read and transition is company-scoped and permission-checked. | MVP |
+| FR-FND-07 | Staff can draft and submit fund requests and expense reports offline; each remains visibly pending until the server confirms it. Approval, disbursement and final reconciliation require an online API response because they change authoritative financial state. | MVP |
+| FR-FND-08 | Fund advances, their expenses and returns use the request currency; direct expenses use the selected payment-account currency. USD/LRD transactions differing from company base currency include an exchange rate and source. | MVP |
 | FR-INV-01 | Create invoices for customers with line items, quantities, prices, discounts, notes and due date. | MVP |
 | FR-INV-02 | Invoice statuses: draft, sent, partly paid, paid, overdue, void. | MVP |
 | FR-INV-03 | Share an invoice as PDF by email, WhatsApp link or print. | P1 |
@@ -301,7 +311,7 @@ This SRS defines what the system must do. "Shall" means mandatory. Each requirem
 | FR-DSH-07 | Dashboard analytics use persisted operational and ledger data, enforce company and role scope, display period/currency/freshness context, and drill down to source records; never substitute sample figures for live results. | MVP |
 | FR-WEB-01 | A public, responsive page primarily explains Sweet Life Mineral Water and the bookkeeping platform; it may include brief Group/Cargo context and owner-confirmed Cargo routes, with search metadata and no unverified contact details or service guarantees. | MVP |
 | FR-EXP-03 | Authorized administrators can export permitted reports and company data as CSV, XLSX and UTF-8 text; exports are bounded or resumable for large data sets, company-scoped, and recorded in the audit log. | P1 |
-| FR-ERR-01 | User-facing errors explain the next safe action and include a request reference where relevant; internal details and secrets are never exposed. Provide clear loading, empty, retry and offline states on supported screens. | MVP |
+| FR-ERR-01 | User-facing errors explain the next safe action and include a request reference where relevant; internal details and secrets are never exposed. Map server field errors to the form, preserve unsent values, and provide clear loading, empty, retry, queued, sync and offline states. | MVP |
 | FR-FDB-01 | Signed-in users can submit categorized product feedback with a concise description and optional request reference; submissions are rate-limited, access-controlled and must not contain credentials or tokens. | P1 |
 
 ### 2.7 Functional requirements: Mobile, offline and data tools
@@ -353,6 +363,7 @@ This SRS defines what the system must do. "Shall" means mandatory. Each requirem
 | NFR-14 | The mobile app runs smoothly on low-cost Android phones (a reference low-end test device is agreed with the client) and keeps download and update sizes small to limit mobile-data cost. | tested on the reference device before each release |
 | NFR-15 | Public pages provide route-specific titles and descriptions, canonical and social metadata, semantic content and a sitemap; assets stay self-hosted and private workspace/auth routes are not indexed. | verified in generated production HTML |
 | NFR-16 | Loading, error, empty and retry states are consistent and accessible; asynchronous work never blocks navigation without visible feedback. | keyboard and small-screen checks |
+| NFR-17 | Finance forms remain usable on narrow phones and at large text sizes without clipped fields or unreachable actions. | test at 320 logical pixels and 200% text scaling on iOS and Android |
 
 These are engineering targets to validate by testing, not measured guarantees.
 
@@ -370,6 +381,8 @@ These are engineering targets to validate by testing, not measured guarantees.
 10. Audit log shows who made each change, with device and before/after values.
 11. A sale priced in USD and paid in LRD (and the reverse) records the correct currency, rate and base-currency amounts; the dashboard totals match in USD, LRD and both views.
 12. After a device is offline for a full working day and then syncs, the dashboard shows each record exactly once, with the device's last-sync time updated and zero records waiting.
+13. A funds request can be approved/rejected, separately disbursed, expensed with a receipt, and reconciled with any unused return; retries create no duplicates and each posted journal balances.
+14. Finance forms pass required-field, invalid-amount, server-validation, permission, retry, offline/reconnect, narrow-screen and large-text tests; users can identify whether each record is saved locally, waiting to sync, accepted or needs attention.
 
 ---
 
@@ -508,7 +521,7 @@ Every figure on the agent statement shall be traceable to individual records (FR
  | Go API process                |    | (sync service)      |
  | - auth, roles, rules          |    +----------+----------+
  | - ledger posting              |               ^
- | - POST /sync/upload           |               | reads changes
+ | - POST /sync/upload (planned) |               | reads changes
  | - GET /sync/token + JWKS      |               | (logical replication,
  | - protected job routes        |               |  direct connection)
  +---------------+---------------+               |
@@ -662,10 +675,10 @@ PowerSync is the sync engine for the mobile apps (D16, D20). This section is the
 | Phone | Flutter app with the PowerSync Flutter SDK. The SDK keeps a SQLite database on the device and a queue of local changes. The local schema is generated from the synced tables in 5.6. UI-only state (drafts, settings) lives in local-only tables that never sync. |
 | Sign-in to PowerSync | The app's connector asks `GET /sync/token` for a short-lived token. The token's subject is the user id and it carries `company_id`, `role` and `device_id`. It is signed with a key held in the API's secret store. PowerSync verifies it against `GET /.well-known/jwks.json`, which must be publicly reachable from PowerSync Cloud. |
 | Download | Sync Streams (kept in `infra/`, reviewed and tested like code) choose each user's rows from the token's claims. The role table in 5.6 defines what each role receives. Ledger and audit tables are neither in the publication nor in any stream. |
-| Upload | The connector sends the queued changes, in order, in small batches, to `POST /sync/upload` with idempotency keys. The API validates, checks permissions, runs the posting engine and writes the audit log, applying each source document (a sale and its lines, for example) in one database transaction. PowerSync never writes to PostgreSQL (A-12). |
-| Errors on upload | **Retryable** problems (no network, 429, 5xx) make the connector throw, so the SDK retries with back-off and keeps the data. **Permanent** problems (validation failure, permission, credit limit) must not block the queue: the API records a `sync_rejections` row and returns a rejected result, and the connector completes that change so later records can upload. The rejection syncs back to the phone as "needs attention" (FR-OFF-15). *Spike check 3 proves this behaviour end to end.* |
-| Ordering and duplicates | Changes for one source document are applied together; every write carries an idempotency key, so a repeated upload is harmless (FR-OFF-10). |
-| Files and photos | Not synced through PowerSync. The phone uploads them to object storage with signed URLs, resuming after interruption (FR-OFF-05); the synced row stores the storage key. Business records upload first, photos afterwards (FR-OFF-12). |
+| Upload | The generic PowerSync connector upload route (`POST /sync/upload`) is planned, not live. The first finance slice replays each original company-scoped REST write with a stable idempotency key; PowerSync never writes to PostgreSQL directly (A-12). |
+| Errors on upload | Finance REST writes return field-level API errors; retryable failures keep the outbox item and permanent failures remain visible as "needs attention". Generic `sync_rejections` handling for `POST /sync/upload` remains planned and requires an end-to-end spike before adoption (FR-OFF-15). |
+| Ordering and duplicates | Finance receipt uploads complete before the expense POST references their IDs. Every business write carries an idempotency key, so a repeated request is harmless (FR-OFF-10). |
+| Files and photos | Not synced through PowerSync. The phone uploads them to object storage with short-lived signed URLs, resuming after interruption (FR-OFF-05); the API verifies the attachment before the expense references it (FR-OFF-12). |
 | Server-computed values | Read-only summaries such as `agent_balance_summary` replicate to the phone so stock in hand and balance owed work offline (FR-OFF-04). |
 | Deactivating a user | The API stops issuing tokens and rejects uploads at once; the existing token expires within its short lifetime; the app wipes local data at its next contact (9.5). |
 | Schema changes | Additive and backward compatible so old app builds keep working (A-05); Sync Streams and migrations ship together and are rehearsed on staging. |
@@ -802,6 +815,8 @@ Set `APP_BASE_URL` to the origin currently serving the application: `http://loca
 
 ### 6.3 Operations
 
+The funds-request and expense routes below are a planned implementation contract for the API owner; they are not live endpoints until handlers, migrations, authorization and tests are merged. A request/approval does not post money. Only a separate disbursement, approved expense, or recorded return changes the ledger.
+
 | Method and path | Purpose |
 | --- | --- |
 | `POST /production-batches`, `POST /production-batches/{id}/approve` | Production records |
@@ -813,9 +828,21 @@ Set `APP_BASE_URL` to the origin currently serving the application: `http://loca
 | `POST /remittances`, `POST /remittances/{id}/confirm` | Agent remittances |
 | `GET /agents/{id}/statement?from=&to=` | Agent reconciliation statement |
 | `POST /payments`, `POST /transfers` | Money received, paid, moved |
-| `POST /expenses`, `POST /expenses/{id}/approve` | Expense entry and approval |
+| `GET/POST /companies/{companyID}/fund-requests` | List permitted requests or submit a staff funds request; list visibility is scoped to the caller's role |
+| `GET /companies/{companyID}/fund-requests/{requestID}` | Read an authorized request with decision, disbursement and reconciliation totals |
+| `POST /companies/{companyID}/fund-requests/{requestID}/approval` | Owner/Manager approve or reject; rejection requires a reason and self-approval is forbidden |
+| `POST /companies/{companyID}/fund-requests/{requestID}/disbursements` | Record a separate advance payout from a company payment account and post its balanced journal |
+| `POST /companies/{companyID}/fund-requests/{requestID}/reconciliation` | Record returned unused funds and close only when approved expenses plus returns equal disbursements |
+| `GET/POST /companies/{companyID}/expenses` | List authorized expenses or submit an actual direct expense / expense against an advance |
+| `GET /companies/{companyID}/expenses/{expenseID}` | Read an authorized expense and its approval, receipt and journal status |
+| `POST /companies/{companyID}/expenses/{expenseID}/approval` | Owner/Manager approve or reject; approved expenses post balanced journals |
+| `GET /companies/{companyID}/payment-accounts` | List eligible active cash, bank and mobile-money ledger accounts for permitted finance actions |
+| `POST /companies/{companyID}/attachments/upload-intents`, `POST /companies/{companyID}/attachments/{attachmentID}/complete` | Create and verify a receipt upload using a short-lived signed storage URL |
+| `GET /companies/{companyID}/attachments/{attachmentID}/download` | Get a short-lived download URL after parent-expense authorization |
 | `CRUD /assets`, `POST /assets/{id}/dispose` | Asset register |
 | `POST /daily-reports`, `GET /daily-reports?date=` | Daily reports |
+
+This initial finance handoff covers funds requests and expense capture only. Income, sales, collections and daily-report workflows remain separate planned slices; no route listed here is live until its API handlers, migrations, authorization and tests are implemented.
 
 ### 6.4 Accounting and reports
 
@@ -834,11 +861,11 @@ Set `APP_BASE_URL` to the origin currently serving the application: `http://loca
 
 | Method and path | Purpose |
 | --- | --- |
-| `POST /sync/upload` | Receive a batch of queued changes from a phone's upload queue; validate, apply business rules, post to the ledger, and return a per-record result (accepted or rejected with reason). Idempotent. |
+| `POST /sync/upload` | Planned general sync endpoint; not implemented and not used by the initial funds/expense workflow, which replays its original company-scoped REST writes with idempotency keys. |
 | `GET /sync/token` | Issue a short-lived token that lets the phone connect to the PowerSync service |
 | `GET /.well-known/jwks.json` | Public keys the PowerSync service uses to verify those tokens |
 | `POST /sync/push`, `POST /sync/pull` | Used only if the custom sync fallback (9.6) replaces PowerSync |
-| `POST /attachments` | Start resumable upload; returns upload URL |
+| `POST /companies/{companyID}/attachments/upload-intents`, `POST /companies/{companyID}/attachments/{attachmentID}/complete` | Start and confirm a resumable receipt/photo upload; signed storage URLs, never database access |
 | `POST /imports`, `GET /imports/{id}` | Excel/CSV import with preview and errors |
 | `GET /audit-log` | Searchable audit entries |
 | `GET/PUT /notification-preferences` | Per-user notification settings |
@@ -1395,7 +1422,10 @@ A global search and command bar (`Ctrl/Cmd+K`) jumps to any customer, agent, inv
 | Issue stock to agents | ✓ | ✓ | – | ✓ | – | – |
 | Record sales and collections | ✓ | ✓ | – | – | ✓ (own) | – |
 | Record returns and remittances | ✓ | ✓ | – | ✓ (confirm) | ✓ (own) | – |
-| Record expenses | ✓ | ✓ | ✓ | ✓ | – | – |
+| Request funds / view own requests | ✓ (own) | ✓ (own) | ✓ (own) | ✓ (own) | ✓ (own) | – |
+| Review company fund requests | ✓ | ✓ | ✓ | – | – | – |
+| Record expenses | ✓ | ✓ | ✓ | ✓ | ✓ (own) | – |
+| Disburse and reconcile advances | ✓ | ✓ | ✓ | – | – | – |
 | Approve expenses | ✓ | ✓ | – | – | – | – |
 | Manual journals and chart of accounts | ✓ | – | ✓ | – | – | – |
 | Lock or unlock periods | ✓ | – | – | – | – | – |
@@ -1501,9 +1531,11 @@ Audit log entries are append-only and record user, time (UTC), device, action, r
 
 ### 9.6 Synchronisation design
 
-Mobile sync runs on PowerSync (D16): downloads stream from PostgreSQL to each phone through Sync Streams, and uploads go through our API (`POST /sync/upload`). The behaviours below hold with PowerSync or with the custom fallback described in the cursor bullet.
+Mobile sync is planned on PowerSync (D16): downloads stream from PostgreSQL to each phone through Sync Streams. The initial funds/expense workflow queues each original company-scoped REST write and replays it with the same idempotency key when online; receipt uploads complete before the expense submission. The generic `POST /sync/upload` remains planned and is not part of this finance contract. The other behaviours below hold with PowerSync or with the custom fallback described in the cursor bullet.
 
-- **Local-first:** every change is written to the phone, then queued with an idempotency key.
+- **Local-first:** supported drafts are written to the phone, then queued with an idempotency key. A submitted finance record stays pending until the server acknowledges it.
+- **Storage boundary:** the phone's local SQLite database holds only the authenticated user's permitted offline cache, drafts and upload queue. It is not a server database or a second source of truth; the Go API alone connects to managed PostgreSQL. The mobile app contains only API configuration and secure-storage-backed auth material, never `DATABASE_URL` or PostgreSQL credentials.
+- **Local protection and finance states:** encrypt the SQLite database and its journal files; protect the database key with iOS Keychain / Android Keystore. Offline requests and expense reports show as saved locally, not submitted, until the API acknowledges them. Keep approvals, disbursements and final reconciliation online-only; do not show a successful financial transition until the API confirms it.
 - **Downloads:** the sync service streams each user's permitted rows over a live connection and, after a reconnect, sends only what the phone missed. *Fallback if PowerSync is not adopted:* push and pull with cursors, where the server keeps an append-only `sync_events` log and devices pull events after their cursor.
 - **Authorization:** the sync definitions are the boundary for what a phone can ever hold (FR-OFF-16, A-11). Tokens are short-lived; a deactivated user cannot obtain a new one.
 - **Server rejection:** uploads are applied by our API, which may reject them; rejections come back as `sync_rejections` rows so nothing disappears silently (FR-OFF-15).
