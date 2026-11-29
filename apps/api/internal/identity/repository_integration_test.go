@@ -475,7 +475,17 @@ func TestPostgresSessionRotationAndRateLimiting(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create MFA test service: %v", err)
 	}
-	options, err := authService.RequestMFAEmailCode(ctx, challengeToken)
+	options, err := authService.MFAEmailOptions(ctx, challengeToken)
+	if err != nil || options.Available || options.Requested {
+		t.Fatalf("email backup should be unavailable before explicit opt-in: options=%#v err=%v", options, err)
+	}
+	if _, err := authService.RequestMFAEmailCode(ctx, challengeToken); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("request before email backup opt-in returned %v, want forbidden", err)
+	}
+	if err := repository.SetMFAEmailBackup(ctx, mfaUserID, true); err != nil {
+		t.Fatalf("enable Super Admin email backup: %v", err)
+	}
+	options, err = authService.RequestMFAEmailCode(ctx, challengeToken)
 	if err != nil || !options.Available || !options.Requested {
 		t.Fatalf("request MFA backup email: options=%#v err=%v", options, err)
 	}

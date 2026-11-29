@@ -306,7 +306,10 @@ func TestMFASettingsArePerAccountAndGlobalPolicyRouteIsRemoved(t *testing.T) {
 	request.AddCookie(&http.Cookie{Name: accessCookieName, Value: accessToken})
 	response := httptest.NewRecorder()
 	handler.Routes().ServeHTTP(response, request)
-	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"enabled":true`) {
+	if response.Code != http.StatusOK ||
+		!strings.Contains(response.Body.String(), `"enabled":true`) ||
+		!strings.Contains(response.Body.String(), `"emailBackupAvailable":false`) ||
+		!strings.Contains(response.Body.String(), `"emailBackupEnabled":false`) {
 		t.Fatalf("per-account MFA status response = %d / %s", response.Code, response.Body.String())
 	}
 
@@ -316,6 +319,71 @@ func TestMFASettingsArePerAccountAndGlobalPolicyRouteIsRemoved(t *testing.T) {
 	handler.Routes().ServeHTTP(response, request)
 	if response.Code != http.StatusNotFound {
 		t.Fatalf("legacy system MFA policy route returned %d, want 404", response.Code)
+	}
+}
+
+func TestSuperAdminCanExplicitlyEnableEmailMFABackup(t *testing.T) {
+	t.Parallel()
+
+	const password = "correct horse battery staple"
+	passwordHash, err := auth.HashPassword(password)
+	if err != nil {
+		t.Fatalf("hash test password: %v", err)
+	}
+	accessToken, _, err := auth.NewOpaqueToken()
+	if err != nil {
+		t.Fatalf("create access token: %v", err)
+	}
+	csrfToken, csrfHash, err := auth.NewOpaqueToken()
+	if err != nil {
+		t.Fatalf("create CSRF token: %v", err)
+	}
+	now := time.Now().UTC()
+	store := &fakeAuthenticatorStore{
+		userByID: User{
+			ID: "admin-1", PasswordHash: passwordHash, PlatformRole: "super_admin",
+			IsActive: true, MFAEnabled: true,
+		},
+		mfaAccountSettings: MFAAccountSettings{EmailBackupAvailable: true},
+		rateAllowed:        true,
+	}
+	sessions, err := NewSessionManager(&fakeSessionStore{session: Session{
+		ID: "session-1", UserID: "admin-1", CreatedAt: now, CSRFTokenHash: csrfHash[:],
+	}})
+	if err != nil {
+		t.Fatalf("create session manager: %v", err)
+	}
+	authService, err := NewAuthService(store, sessions, make([]byte, 32), make([]byte, 32))
+	if err != nil {
+		t.Fatalf("create auth service: %v", err)
+	}
+	accounts, err := NewAccountService(
+		&fakeAccountStore{}, authService, false, nil, "https://sweetlife.example",
+	)
+	if err != nil {
+		t.Fatalf("create account service: %v", err)
+	}
+	handler, err := NewHTTPHandler(authService, sessions, "https://sweetlife.example")
+	if err != nil {
+		t.Fatalf("create auth handler: %v", err)
+	}
+	handler.SetAccountService(accounts)
+
+	request := httptest.NewRequest(http.MethodPut, "/api/v1/auth/mfa/email-backup", strings.NewReader(
+		`{"enabled":true,"currentPassword":"`+password+`"}`,
+	))
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Origin", "https://sweetlife.example")
+	request.Header.Set("X-CSRF-Token", csrfToken)
+	request.AddCookie(&http.Cookie{Name: accessCookieName, Value: accessToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrfToken})
+	response := httptest.NewRecorder()
+	handler.Routes().ServeHTTP(response, request)
+
+	if response.Code != http.StatusOK ||
+		!strings.Contains(response.Body.String(), `"emailBackupAvailable":true`) ||
+		!strings.Contains(response.Body.String(), `"emailBackupEnabled":true`) {
+		t.Fatalf("enable email backup response = %d / %s", response.Code, response.Body.String())
 	}
 }
 

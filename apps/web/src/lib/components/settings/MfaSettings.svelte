@@ -8,12 +8,15 @@
 	}
 
 	let enabled = $state(false);
+	let emailBackupAvailable = $state(false);
+	let emailBackupEnabled = $state(false);
 	let loaded = $state(false);
 	let loadFailed = $state(false);
 	let busy = $state(false);
 	let error = $state('');
 	let notice = $state('');
 	let currentPassword = $state('');
+	let emailBackupPassword = $state('');
 	let code = $state('');
 	let enrollment = $state<Enrollment | null>(null);
 	let recoveryCodes = $state<string[]>([]);
@@ -37,12 +40,19 @@
 				return;
 			}
 			const result: unknown = await response.json();
-			if (!isRecord(result) || typeof result.enabled !== 'boolean') {
+			if (
+				!isRecord(result) ||
+				typeof result.enabled !== 'boolean' ||
+				typeof result.emailBackupAvailable !== 'boolean' ||
+				typeof result.emailBackupEnabled !== 'boolean'
+			) {
 				error = 'Your multi-factor setting could not be read. Try again.';
 				loadFailed = true;
 				return;
 			}
 			enabled = result.enabled;
+			emailBackupAvailable = result.emailBackupAvailable;
+			emailBackupEnabled = result.emailBackupEnabled;
 			loaded = true;
 		} catch {
 			error = 'Could not load your multi-factor setting. Check your connection and try again.';
@@ -120,9 +130,48 @@
 			enrollment = null;
 			code = '';
 			recoveryCodes = result.recoveryCodes;
+			await loadSettings();
 			notice = 'Multi-factor authentication is on. Save these recovery codes now; they will not be shown again.';
 		} catch {
 			error = 'The authenticator code could not be verified. Check your connection and try again.';
+		} finally {
+			busy = false;
+		}
+	}
+
+	async function setEmailBackup(nextEnabled: boolean) {
+		error = '';
+		notice = '';
+		busy = true;
+		try {
+			const response = await authFetch('/mfa/email-backup', {
+				method: 'PUT',
+				body: JSON.stringify({
+					enabled: nextEnabled,
+					currentPassword: emailBackupPassword
+				})
+			});
+			if (!response.ok) {
+				error = await problemDetail(response);
+				return;
+			}
+			const result: unknown = await response.json();
+			if (
+				!isRecord(result) ||
+				typeof result.emailBackupAvailable !== 'boolean' ||
+				typeof result.emailBackupEnabled !== 'boolean'
+			) {
+				error = 'The email backup setting could not be read. Try again.';
+				return;
+			}
+			emailBackupAvailable = result.emailBackupAvailable;
+			emailBackupEnabled = result.emailBackupEnabled;
+			emailBackupPassword = '';
+			notice = emailBackupEnabled
+				? 'Email backup codes are enabled for your account.'
+				: 'Email backup codes are off for your account.';
+		} catch {
+			error = 'The email backup setting could not be changed. Check your connection and try again.';
 		} finally {
 			busy = false;
 		}
@@ -251,6 +300,50 @@
 		</form>
 	{:else if enabled}
 		<p class="mb-4 text-sm font-semibold text-success">Status: on for your account</p>
+		{#if emailBackupAvailable}
+			<div class="mb-5 rounded-xl border border-border bg-surface-tint p-4 sm:max-w-xl">
+				<h3 class="mb-1 text-sm font-bold">Optional Super Admin email backup</h3>
+				<p class="mb-3 text-xs leading-5 text-text-muted">
+					Off by default. If enabled, a one-time code can be sent to your verified email when you sign in. This is a fallback, not a replacement for your authenticator or recovery codes.
+				</p>
+				<p class="mb-3 text-xs font-semibold">
+					Status: {emailBackupEnabled ? 'on for your account' : 'off for your account'}
+				</p>
+				<form
+					class="grid gap-3"
+					onsubmit={(event) => {
+						event.preventDefault();
+						void setEmailBackup(!emailBackupEnabled);
+					}}
+				>
+					<label class="grid gap-1.5 text-sm font-semibold" for="mfa-email-backup-password">
+						Current password
+						<input
+							id="mfa-email-backup-password"
+							bind:value={emailBackupPassword}
+							type="password"
+							autocomplete="current-password"
+							class="min-h-11 rounded-lg border border-border-input bg-surface px-3 font-normal"
+							disabled={busy}
+						/>
+						<span class="text-xs font-normal text-text-muted">
+							Google sign-in accounts without a password can continue after signing in again.
+						</span>
+					</label>
+					<button
+						type="submit"
+						disabled={busy}
+						class="min-h-10 w-fit rounded-lg border border-border px-4 font-semibold text-text disabled:opacity-60"
+					>
+						{busy
+							? 'Saving…'
+							: emailBackupEnabled
+								? 'Turn off email backup'
+								: 'Enable email backup'}
+					</button>
+				</form>
+			</div>
+		{/if}
 		<form class="grid gap-4 sm:max-w-md" onsubmit={disableMfa}>
 			<label class="grid gap-1.5 text-sm font-semibold" for="mfa-disable-password">
 				Current password

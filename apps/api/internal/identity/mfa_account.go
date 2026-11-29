@@ -153,6 +153,38 @@ func (service *AccountService) DisableMFA(
 	return service.authService.store.DisableAccountMFA(ctx, user.ID)
 }
 
+func (service *AccountService) SetMFAEmailBackup(
+	ctx context.Context,
+	userID, currentPassword string,
+	enabled bool,
+	sessionCreatedAt time.Time,
+	clientAddress string,
+) (MFAAccountSettings, error) {
+	user, err := service.reauthenticateMFA(ctx, userID, currentPassword, sessionCreatedAt, clientAddress)
+	if err != nil {
+		return MFAAccountSettings{}, err
+	}
+	if user.PlatformRole != "super_admin" {
+		return MFAAccountSettings{}, ErrForbidden
+	}
+	if enabled {
+		if !user.MFAEnabled {
+			return MFAAccountSettings{}, ErrForbidden
+		}
+		settings, err := service.authService.store.GetMFAAccountSettings(ctx, user.ID)
+		if err != nil {
+			return MFAAccountSettings{}, err
+		}
+		if !settings.EmailBackupAvailable {
+			return MFAAccountSettings{}, ErrMFAEmailUnavailable
+		}
+	}
+	if err := service.authService.store.SetMFAEmailBackup(ctx, user.ID, enabled); err != nil {
+		return MFAAccountSettings{}, err
+	}
+	return service.authService.store.GetMFAAccountSettings(ctx, user.ID)
+}
+
 func (service *AccountService) reauthenticateMFA(
 	ctx context.Context,
 	userID, currentPassword string,

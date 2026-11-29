@@ -11,27 +11,28 @@ import (
 )
 
 type fakeAuthenticatorStore struct {
-	user            User
-	userByID        User
-	userByEmail     User
-	userByGoogle    User
-	googleLinked    bool
-	acceptedInvite  AcceptedInvitation
-	invitationAdded bool
-	rateAllowed     bool
-	challenge       Challenge
-	activeTOTP      []byte
-	pendingTOTP     []byte
-	recoveryHashes  [][]byte
-	usedRecovery    [][]byte
-	createdPurpose  ChallengePurpose
-	mfaEmailOptions MFAEmailOptions
-	mfaEmailCode    string
-	mfaEmailHash    []byte
-	mfaEmailQueued  int
-	mfaEmailUsed    bool
-	challengeTries  int
-	err             error
+	user               User
+	userByID           User
+	userByEmail        User
+	userByGoogle       User
+	googleLinked       bool
+	acceptedInvite     AcceptedInvitation
+	invitationAdded    bool
+	rateAllowed        bool
+	challenge          Challenge
+	activeTOTP         []byte
+	pendingTOTP        []byte
+	recoveryHashes     [][]byte
+	usedRecovery       [][]byte
+	createdPurpose     ChallengePurpose
+	mfaEmailOptions    MFAEmailOptions
+	mfaAccountSettings MFAAccountSettings
+	mfaEmailCode       string
+	mfaEmailHash       []byte
+	mfaEmailQueued     int
+	mfaEmailUsed       bool
+	challengeTries     int
+	err                error
 }
 
 func (store *fakeAuthenticatorStore) AllowLoginAttempt(
@@ -123,6 +124,20 @@ func (store *fakeAuthenticatorStore) GetMFAEmailOptions(context.Context, []byte)
 	return store.mfaEmailOptions, store.err
 }
 
+func (store *fakeAuthenticatorStore) GetMFAAccountSettings(context.Context, string) (MFAAccountSettings, error) {
+	settings := store.mfaAccountSettings
+	settings.Enabled = store.userByID.MFAEnabled
+	return settings, store.err
+}
+
+func (store *fakeAuthenticatorStore) SetMFAEmailBackup(_ context.Context, _ string, enabled bool) error {
+	if store.err != nil {
+		return store.err
+	}
+	store.mfaAccountSettings.EmailBackupEnabled = enabled
+	return nil
+}
+
 func (store *fakeAuthenticatorStore) QueueMFAEmailCode(
 	_ context.Context,
 	_ []byte,
@@ -191,6 +206,7 @@ func (store *fakeAuthenticatorStore) DisableAccountMFA(context.Context, string) 
 	store.recoveryHashes = nil
 	store.usedRecovery = nil
 	store.userByID.MFAEnabled = false
+	store.mfaAccountSettings.EmailBackupEnabled = false
 	return store.err
 }
 

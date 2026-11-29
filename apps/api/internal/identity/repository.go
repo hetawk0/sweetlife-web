@@ -896,7 +896,8 @@ func (repo *Repository) DisableAccountMFA(ctx context.Context, userID string) er
 	tag, err := tx.Exec(ctx, `
 		UPDATE users
 		SET totp_secret_enc = NULL, totp_pending_secret_enc = NULL,
-		    totp_pending_expires_at = NULL, totp_enabled_at = NULL, updated_at = now()
+		    totp_pending_expires_at = NULL, totp_enabled_at = NULL,
+		    mfa_email_backup_enabled = false, updated_at = now()
 		WHERE id = $1 AND is_active AND totp_enabled_at IS NOT NULL
 	`, userID)
 	if err != nil {

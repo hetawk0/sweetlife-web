@@ -157,6 +157,65 @@ func TestPasswordlessAccountRequiresRecentAuthenticationForMFASetup(t *testing.T
 	}
 }
 
+func TestMFAEmailBackupRequiresSuperAdminOptInAndMFA(t *testing.T) {
+	t.Parallel()
+
+	const password = "correct horse battery staple"
+	passwordHash, err := auth.HashPassword(password)
+	if err != nil {
+		t.Fatalf("hash test password: %v", err)
+	}
+	now := time.Now().UTC()
+	store := &fakeAuthenticatorStore{
+		userByID: User{
+			ID: "admin-1", PasswordHash: passwordHash, PlatformRole: "super_admin",
+			IsActive: true, MFAEnabled: true,
+		},
+		mfaAccountSettings: MFAAccountSettings{EmailBackupAvailable: true},
+		rateAllowed:        true,
+	}
+	sessions, _ := NewSessionManager(&fakeSessionStore{})
+	authService, err := NewAuthService(
+		store, sessions, []byte("01234567890123456789012345678901"), make([]byte, 32),
+	)
+	if err != nil {
+		t.Fatalf("create auth service: %v", err)
+	}
+	accounts, err := NewAccountService(
+		&fakeAccountStore{}, authService, false, nil, "https://sweetlife.example",
+	)
+	if err != nil {
+		t.Fatalf("create account service: %v", err)
+	}
+
+	settings, err := accounts.SetMFAEmailBackup(
+		context.Background(), "admin-1", password, true, now.Add(-time.Minute), "127.0.0.1:1234",
+	)
+	if err != nil || !settings.Enabled || !settings.EmailBackupEnabled {
+		t.Fatalf("enable email backup: settings=%#v err=%v", settings, err)
+	}
+	settings, err = accounts.SetMFAEmailBackup(
+		context.Background(), "admin-1", password, false, now.Add(-time.Minute), "127.0.0.1:1234",
+	)
+	if err != nil || settings.EmailBackupEnabled {
+		t.Fatalf("disable email backup: settings=%#v err=%v", settings, err)
+	}
+
+	store.userByID.PlatformRole = "user"
+	if _, err := accounts.SetMFAEmailBackup(
+		context.Background(), "admin-1", password, true, now.Add(-time.Minute), "127.0.0.1:1234",
+	); err != ErrForbidden {
+		t.Fatalf("regular account enabling email backup returned %v, want forbidden", err)
+	}
+	store.userByID.PlatformRole = "super_admin"
+	store.userByID.MFAEnabled = false
+	if _, err := accounts.SetMFAEmailBackup(
+		context.Background(), "admin-1", password, true, now.Add(-time.Minute), "127.0.0.1:1234",
+	); err != ErrForbidden {
+		t.Fatalf("account without MFA enabling email backup returned %v, want forbidden", err)
+	}
+}
+
 func testTOTPCode(t *testing.T, secret string, now time.Time) string {
 	t.Helper()
 	key, err := base32.StdEncoding.WithPadding(base32.NoPadding).DecodeString(secret)

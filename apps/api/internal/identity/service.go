@@ -30,6 +30,8 @@ type AuthenticatorStore interface {
 	CreateChallenge(context.Context, string, ChallengePurpose, []byte, time.Time) error
 	FindChallenge(context.Context, []byte) (Challenge, error)
 	GetMFAEmailOptions(context.Context, []byte) (MFAEmailOptions, error)
+	GetMFAAccountSettings(context.Context, string) (MFAAccountSettings, error)
+	SetMFAEmailBackup(context.Context, string, bool) error
 	QueueMFAEmailCode(context.Context, []byte, []byte, string) (bool, error)
 	ConsumeMFAEmailCode(context.Context, []byte, []byte) (bool, error)
 	IncrementChallengeAttempts(context.Context, []byte) error

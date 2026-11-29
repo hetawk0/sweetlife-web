@@ -1231,14 +1231,16 @@ paths:
       security: [{ accessCookie: [] }]
       responses:
         "200":
-          description: Whether MFA is enabled for the authenticated account.
+          description: MFA status and optional Super Admin email-backup eligibility for the authenticated account.
           content:
             application/json:
               schema:
                 type: object
-                required: [enabled]
+                required: [enabled, emailBackupAvailable, emailBackupEnabled]
                 properties:
                   enabled: { type: boolean }
+                  emailBackupAvailable: { type: boolean, description: True only for an MFA-enabled Super Admin with a verified email and configured delivery. }
+                  emailBackupEnabled: { type: boolean, description: The account's explicit opt-in state; false by default. }
         "401": { $ref: "#/components/responses/Problem" }
     delete:
       operationId: disableMfa
@@ -1264,6 +1266,44 @@ paths:
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
         "409": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+  /api/v1/auth/mfa/email-backup:
+    put:
+      operationId: setMfaEmailBackup
+      summary: Opt in or out of Super Admin email backup codes
+      description: This fallback is optional, off by default, and available only to a Super Admin with MFA enabled and a verified email address.
+      tags: [Identity]
+      security: [{ accessCookie: [] }]
+      parameters:
+        - $ref: "#/components/parameters/Origin"
+        - $ref: "#/components/parameters/CSRF"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [enabled]
+              properties:
+                enabled: { type: boolean }
+                currentPassword: { type: string, maxLength: 1024, writeOnly: true }
+            description: Password-based accounts must provide their current password. Passwordless Google accounts must have signed in within the last five minutes.
+      responses:
+        "200":
+          description: Updated MFA and email-backup settings.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [enabled, emailBackupAvailable, emailBackupEnabled]
+                properties:
+                  enabled: { type: boolean }
+                  emailBackupAvailable: { type: boolean }
+                  emailBackupEnabled: { type: boolean }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
         "429": { $ref: "#/components/responses/Problem" }
         "503": { $ref: "#/components/responses/Problem" }
   /api/v1/auth/system/companies:

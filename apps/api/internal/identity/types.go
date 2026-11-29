@@ -102,6 +102,12 @@ type MFAEmailOptions struct {
 	Requested bool `json:"emailCodeRequested"`
 }
 
+type MFAAccountSettings struct {
+	Enabled              bool `json:"enabled"`
+	EmailBackupAvailable bool `json:"emailBackupAvailable"`
+	EmailBackupEnabled   bool `json:"emailBackupEnabled"`
+}
+
 type Invitation struct {
 	ID          string
 	Email       string

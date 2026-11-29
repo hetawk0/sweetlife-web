@@ -105,6 +105,7 @@ func (handler *HTTPHandler) Routes() http.Handler {
 	mux.HandleFunc("POST /mfa/enrollments", handler.startMFAEnrollment)
 	mux.HandleFunc("POST /mfa/enrollments/confirm", handler.confirmMFAEnrollment)
 	mux.HandleFunc("DELETE /mfa", handler.disableMFA)
+	mux.HandleFunc("PUT /mfa/email-backup", handler.setMFAEmailBackup)
 	mux.HandleFunc("GET /mfa/options", handler.mfaOptions)
 	mux.HandleFunc("POST /mfa/email-codes", handler.requestMFAEmailCode)
 	mux.HandleFunc("POST /mfa/email-codes/verify", handler.verifyMFAEmailCode)
@@ -703,13 +704,52 @@ func (handler *HTTPHandler) getMFASettings(w http.ResponseWriter, r *http.Reques
 	if !ok {
 		return
 	}
-	user, err := handler.authService.store.FindUserByID(r.Context(), session.UserID)
+	settings, err := handler.authService.store.GetMFAAccountSettings(r.Context(), session.UserID)
 	if err != nil {
 		handler.writeError(w, r, err)
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	httpapi.WriteJSON(w, http.StatusOK, map[string]bool{"enabled": user.MFAEnabled})
+	httpapi.WriteJSON(w, http.StatusOK, settings)
+}
+
+func (handler *HTTPHandler) setMFAEmailBackup(w http.ResponseWriter, r *http.Request) {
+	if !handler.requireSameOrigin(w, r) {
+		return
+	}
+	session, ok := handler.authenticatedSession(w, r)
+	if !ok || !handler.validateCSRF(w, r, session.CSRFTokenHash) {
+		return
+	}
+	if handler.accounts == nil {
+		handler.writeError(w, r, ErrAccountUnavailable)
+		return
+	}
+	var body struct {
+		Enabled         *bool  `json:"enabled"`
+		CurrentPassword string `json:"currentPassword"`
+	}
+	if !decodeBody(w, r, &body) {
+		return
+	}
+	if body.Enabled == nil || len(body.CurrentPassword) > 1024 {
+		httpapi.WriteProblem(w, r, http.StatusBadRequest, "Bad Request", "The email backup setting is invalid.")
+		return
+	}
+	settings, err := handler.accounts.SetMFAEmailBackup(
+		r.Context(),
+		session.UserID,
+		body.CurrentPassword,
+		*body.Enabled,
+		session.CreatedAt,
+		r.RemoteAddr,
+	)
+	if err != nil {
+		handler.writeError(w, r, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	httpapi.WriteJSON(w, http.StatusOK, settings)
 }
 
 func (handler *HTTPHandler) disableMFA(w http.ResponseWriter, r *http.Request) {

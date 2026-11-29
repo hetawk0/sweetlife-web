@@ -297,7 +297,9 @@ func (repo *Repository) CompleteEmailChange(ctx context.Context, tokenHash []byt
 		return fmt.Errorf("validate email change token: %w", err)
 	}
 	result, err := tx.Exec(ctx, `
-		UPDATE users SET email = $2, email_verified_at = now(), updated_at = now()
+		UPDATE users
+		SET email = $2, email_verified_at = now(),
+		    mfa_email_backup_enabled = false, updated_at = now()
 		WHERE id = $1 AND COALESCE(email, '') = $3
 	`, userID, newEmail, oldEmail)
 	if err != nil {
