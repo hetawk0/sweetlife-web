@@ -146,6 +146,7 @@
 <svelte:head>
 	<title>Sign in | Sweet Life</title>
 	<meta name="description" content="Secure sign-in for Sweet Life business workspaces." />
+	<meta name="robots" content="noindex,nofollow" />
 </svelte:head>
 
 <main class="grid min-h-screen bg-bg font-sans text-text lg:grid-cols-[minmax(0,1.05fr)_minmax(28rem,0.95fr)]">
@@ -275,6 +276,9 @@
 				</button>
 				<p class="mt-6 text-center text-xs leading-5 text-text-muted">
 					New accounts are created from a company invitation. Public registration is not available.
+				</p>
+				<p class="mt-4 text-center text-xs">
+					<a class="font-semibold text-primary underline" href="/about">About Sweet Life</a>
 				</p>
 			{/if}
 		</div>

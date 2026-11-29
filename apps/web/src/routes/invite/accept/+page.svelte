@@ -64,6 +64,7 @@
 
 <svelte:head>
 	<title>Accept invitation | Sweet Life</title>
+	<meta name="robots" content="noindex,nofollow" />
 </svelte:head>
 
 <main class="grid min-h-screen place-items-center bg-bg px-5 py-10 font-sans text-text">

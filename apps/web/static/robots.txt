@@ -1,3 +1,14 @@
-# allow crawling everything by default
 User-agent: *
-Disallow:
+Disallow: /
+Allow: /about
+Allow: /about/
+Allow: /_app/
+Allow: /favicon.ico
+Allow: /robots.txt
+Allow: /sitemap.xml
+Disallow: /api/
+Disallow: /login
+Disallow: /reset-password
+Disallow: /invite/
+
+Sitemap: https://sweetlife.ekddigital.com/sitemap.xml

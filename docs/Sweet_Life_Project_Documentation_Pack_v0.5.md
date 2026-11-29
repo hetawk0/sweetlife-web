@@ -45,6 +45,10 @@ The owner is in China and the staff and agents are in Liberia. The owner needs a
 
 The product is designed as a **multi-company platform** from the start, matching how the business is organised: **Sweet Life Group of Companies** is the parent, with **Sweet Life Mineral Water** and **Sweet Life Cargo** as separate companies, each with its own books, stock, users and accent colour, under one group logo and one group view. That also keeps the door open for other businesses to use the bookkeeping core later without a redesign.
 
+**Cargo and public-company context supplied by the owner (2026-11-29):** Sweet Life Cargo promotes sea and air shipping from China to Liberia and Ghana, with company locations stated as China, Monrovia and Accra. The supplied copy describes affordable rates, careful handling, reliable delivery, tracking and customer support. Treat these as company-provided marketing claims, not verified application capabilities; confirm exact locations, contact details, service coverage, schedules, pricing and tracking milestones before publishing operational promises. The supplied Facebook artwork is a read-only reference and must not be edited or treated as a source for unverified phone numbers.
+
+**MVP scope confirmed by the owner (2026-11-29):** prioritize bookkeeping and day-to-day operations for Sweet Life Mineral Water. Keep the Group and Cargo in brief informational context only; do not expand the MVP into broad group administration or cargo operations. Cargo remains a separately scoped later phase.
+
 ### 1.2 What we learned from existing bookkeeping apps
 
 Current roundups of small-business accounting software consistently name **QuickBooks Online, Xero, FreshBooks, Wave, Zoho Books and Sage** as the leading options. The common ground, and what users expect from a product in this category:
@@ -88,17 +92,17 @@ Observations that shape our design:
 
 ### 1.5 Scope
 
-**In scope (MVP):**
+**In scope (MVP; primary focus is Sweet Life Mineral Water):**
 
-- Browser-based web dashboard (nothing to install) and mobile apps (iPhone and Android) on one backend.
-- Users, roles, multi-company structure.
+- Browser-based web dashboard (nothing to install) and mobile apps (iPhone and Android) on one backend, focused on the water company's bookkeeping and operations.
+- Users, roles and company boundaries needed to protect the water company's records; Group/Cargo references are informational unless separately approved.
 - Mineral water operations: production, inventory, agent stock, sales, returns, collections, expenses, daily reports, basic asset register.
 - Bookkeeping core: chart of accounts, automatic posting, cash and bank accounts, customers and suppliers, expenses, manual journals, profit and loss, balance sheet (basic), receivables and agent-balance reports.
 - Owner dashboard and email notifications.
 
 **P1:** full invoicing (quotes, recurring invoices, credit notes), supplier bills and payables, bank/cash reconciliation, tax/VAT-style handling **(Confirm local rules)**, budgets, WhatsApp notifications, commission calculation, PDF and Excel export, accountant access.
 
-**P2:** payroll, cargo company module, bank feed or mobile-money integration, receipt scanning (OCR), customer portal, multi-warehouse transfers, API for third parties.
+**P2:** payroll, cargo company operations, bank feed or mobile-money integration, receipt scanning (OCR), customer portal, multi-warehouse transfers, API for third parties. Cargo's initial service context is sea and air shipping from China to Liberia and Ghana; its operational flow and costing still need a separate definition.
 
 **Out of scope for now:** statutory tax filing, regulated payroll tax, point-of-sale hardware, e-commerce storefront.
 
@@ -180,6 +184,9 @@ This SRS defines what the system must do. "Shall" means mandatory. Each requirem
 | FR-AUT-04 | Owner can create, deactivate and re-activate users and reset their access; deactivated users keep their history. | MVP |
 | FR-AUT-05 | Fine-grained permissions per role (for example, only Manager may approve expenses; agents see only their own stock). | MVP |
 | FR-AUT-06 | Session control: view active devices and sign out a device remotely. | P1 |
+| FR-AUT-07 | A user can update their own name and password; email changes require verification of the new address, re-authentication and audit history. | MVP |
+| FR-AUT-08 | An authorized Owner can list, invite, update permitted profile fields, change company roles, deactivate and reactivate members; role changes never grant Super Admin access and are audited. | MVP |
+| FR-AUT-09 | User lists support validated filters and bounded cursor pagination with stable ordering; each result is scoped to the caller's company permissions. | MVP |
 | FR-ORG-01 | An account can hold multiple companies; each company has its own books, users and settings. | MVP |
 | FR-ORG-02 | Company profile: legal name, parent group (Sweet Life Group of Companies), address, logo, base currency, financial year start, time zone. | MVP |
 | FR-ORG-03 | Multiple locations or warehouses per company. | P1 |
@@ -260,6 +267,12 @@ This SRS defines what the system must do. "Shall" means mandatory. Each requirem
 | FR-AST-03 | Asset disposal or write-off with ledger entry. | P1 |
 | FR-AST-04 | Maintenance log and reminders for equipment such as filtration and bottling machines. | P2 |
 
+#### Cargo operations (scoped separately; P2)
+
+| ID | Requirement | Pri |
+| --- | --- | --- |
+| FR-CAR-01 | Cargo records support sea and air shipping on China-to-Liberia and China-to-Ghana routes. Define quotation, package/consignment data, shipment milestones, delivery evidence, pricing, customs responsibilities and accounting postings with the owner before implementing the operational module. | P2 |
+
 ### 2.6 Functional requirements: Dashboard, reports and notifications
 
 | ID | Requirement | Pri |
@@ -277,8 +290,13 @@ This SRS defines what the system must do. "Shall" means mandatory. Each requirem
 | FR-RPT-05 | Scheduled reports sent to chosen email addresses. | P1 |
 | FR-NOT-01 | In-app notifications for submitted reports, stock alerts, approvals needed and overdue balances. | MVP |
 | FR-NOT-02 | Email notifications with per-user preferences. | MVP |
-| FR-NOT-03 | WhatsApp notifications through an approved provider; cost and setup agreed first. | P1 |
+| FR-NOT-03 | WhatsApp customer contact and operational notifications use an approved WhatsApp Business provider, verified business number, recipient opt-in and approved templates; provider cost and message recipients are agreed first. | P1 |
 | FR-NOT-04 | Push notifications to the mobile apps. | P1 |
+| FR-DSH-07 | Dashboard analytics use persisted operational and ledger data, enforce company and role scope, display period/currency/freshness context, and drill down to source records; never substitute sample figures for live results. | MVP |
+| FR-WEB-01 | A public, responsive page primarily explains Sweet Life Mineral Water and the bookkeeping platform; it may include brief Group/Cargo context and owner-confirmed Cargo routes, with search metadata and no unverified contact details or service guarantees. | MVP |
+| FR-EXP-03 | Authorized administrators can export permitted reports and company data as CSV, XLSX and UTF-8 text; exports are bounded or resumable for large data sets, company-scoped, and recorded in the audit log. | P1 |
+| FR-ERR-01 | User-facing errors explain the next safe action and include a request reference where relevant; internal details and secrets are never exposed. Provide clear loading, empty, retry and offline states on supported screens. | MVP |
+| FR-FDB-01 | Signed-in users can submit categorized product feedback with a concise description and optional request reference; submissions are rate-limited, access-controlled and must not contain credentials or tokens. | P1 |
 
 ### 2.7 Functional requirements: Mobile, offline and data tools
 
@@ -327,6 +345,8 @@ This SRS defines what the system must do. "Shall" means mandatory. Each requirem
 | NFR-12 | Mobile install size and battery use tracked per release. | budgets set in document 10 |
 | NFR-13 | Time from a phone getting a usable connection to the owner seeing its records on the dashboard. | seconds for a typical sale (target, tested on real Liberian networks, not a guarantee) |
 | NFR-14 | The mobile app runs smoothly on low-cost Android phones (a reference low-end test device is agreed with the client) and keeps download and update sizes small to limit mobile-data cost. | tested on the reference device before each release |
+| NFR-15 | Public pages provide route-specific titles and descriptions, canonical and social metadata, semantic content and a sitemap; assets stay self-hosted and private workspace/auth routes are not indexed. | verified in generated production HTML |
+| NFR-16 | Loading, error, empty and retry states are consistent and accessible; asynchronous work never blocks navigation without visible feedback. | keyboard and small-screen checks |
 
 These are engineering targets to validate by testing, not measured guarantees.
 
@@ -743,9 +763,9 @@ Routes are versioned under `/api/v1` and return JSON. Authentication/account rou
 Google Cloud Console authorized redirect URIs must match exactly:
 
 - Production: `https://sweetlife.ekddigital.com/api/v1/auth/google_oauth2/callback`
-- Local: `http://localhost:3000/api/v1/auth/google_oauth2/callback`
+- Local development: `http://localhost:5173/api/v1/auth/google_oauth2/callback`
 
-Set `APP_BASE_URL` to the origin currently serving the application. The API uses that origin to select the matching callback; it will reject callbacks on another origin. OAuth cookies use `SameSite=Lax` so Google's top-level callback can return OAuth state, while application session cookies remain `SameSite=Strict`.
+Set `APP_BASE_URL` to the origin currently serving the application: `http://localhost:5173` for SvelteKit local development, or `https://sweetlife.ekddigital.com` in production. SvelteKit proxies local `/api` calls to the Go API on port 3001. The API uses this origin to select the matching callback and rejects callbacks on another origin. OAuth cookies use `SameSite=Lax` so Google's top-level callback can return OAuth state, while application session cookies remain `SameSite=Strict`.
 
 ### 6.2 Master data
 
@@ -1573,7 +1593,7 @@ Run in phase 0, roughly two weeks **(Estimate)**. Build a small Flutter app, a G
 5. **Sales and payments:** how do agents report sales and return money? Are customers sometimes allowed to buy on credit or pay later?
 6. **Expenses and commissions:** which expenses must be recorded, and do agents receive commission or a fixed payment? How is it calculated?
 7. **Currency and reporting:** USD and LRD are both used (confirmed). Which daily or monthly summaries should appear on the dashboard?
-8. **Notifications and existing records:** which updates go by WhatsApp or email, and to whom? Please share the existing Excel file, sample reports and forms.
+8. **Notifications and existing records:** which updates go by WhatsApp or email, and to whom? Which approved WhatsApp Business provider and verified number should be used, what recipient opt-in and message templates are required, and what is the budget? Please share the existing Excel file, sample reports and forms.
 
 ### 11.2 Added for the bookkeeping scope
 
@@ -1598,9 +1618,11 @@ Run in phase 0, roughly two weeks **(Estimate)**. Build a small Flutter app, a G
 
 25. **Host ownership:** which client-owned Go-compatible server or hosting account will run the single Go service, and who will hold administrative access?
 26. **Domain names:** which domain will be used for the dashboard and the API, and who holds the registrar account?
-27. **Owner's network in China:** which city and mobile or broadband carrier does the owner use, and can he help test the dashboard in phase 0? What fallback is acceptable if access is slow?
-28. **Database and sync providers:** any preference or restriction on the database host (Supabase or Neon), the PowerSync plan, or where data is stored?
-29. **BibleStage deployment pattern:** confirm the Go service, embedded frontend, shared domain, Git provider and release workflow that Sweet Life should follow.
+27. **Cargo workflow:** how are quotes calculated (weight, volume, item type or fixed tariff), when is a consignment considered received in China, which sea/air milestones should be tracked, who handles customs and final delivery, and what proof is required?
+28. **Public contact details:** confirm the legal display name, office addresses, customer-service email, WhatsApp Business number and which claims (rates, delivery timing, tracking coverage) are approved for publication.
+29. **Owner's network in China:** which city and mobile or broadband carrier does the owner use, and can he help test the dashboard in phase 0? What fallback is acceptable if access is slow?
+30. **Database and sync providers:** any preference or restriction on the database host (Supabase or Neon), the PowerSync plan, or where data is stored?
+31. **BibleStage deployment pattern:** confirm the Go service, embedded frontend, shared domain, Git provider and release workflow that Sweet Life should follow.
 
 ---
 

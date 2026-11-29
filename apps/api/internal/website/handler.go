@@ -36,6 +36,17 @@ func (h handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
+	if r.URL.Path != "/" && strings.HasSuffix(r.URL.Path, "/") {
+		target := strings.TrimRight(r.URL.Path, "/")
+		if target == "" {
+			target = "/"
+		}
+		if r.URL.RawQuery != "" {
+			target += "?" + r.URL.RawQuery
+		}
+		http.Redirect(w, r, target, http.StatusPermanentRedirect)
+		return
+	}
 
 	relativePath := strings.TrimPrefix(path.Clean("/"+strings.TrimPrefix(r.URL.Path, "/")), "/")
 	if relativePath == "" {
@@ -76,6 +87,11 @@ func (h handler) readAsset(name string) ([]byte, bool) {
 }
 
 func (h handler) readPage(name string) ([]byte, bool) {
+	if name != "" && !strings.Contains(path.Base(name), ".") {
+		if body, err := fs.ReadFile(h.files, path.Join("pages", name+".html")); err == nil {
+			return body, true
+		}
+	}
 	body, err := fs.ReadFile(h.files, path.Join("pages", pageFileName(name)))
 	return body, err == nil
 }

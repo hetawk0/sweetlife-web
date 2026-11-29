@@ -80,6 +80,7 @@
 		name="description"
 		content="Business management and bookkeeping for Sweet Life Group of Company."
 	/>
+	<meta name="robots" content="noindex,nofollow" />
 </svelte:head>
 
 {#if checkingSession}

@@ -1,6 +1,6 @@
 # Sweet Life Group of Company
 
-Sweet Life is a business platform for the group's mineral water operations, with cargo planned for a later phase. The web repository uses SvelteKit and Tailwind CSS for the interface and Go for the REST API. The frontend is built as static files, embedded in the Go service, and served with the API from one process and one domain.
+Sweet Life's primary product focus is bookkeeping and operations for Sweet Life Mineral Water. Group and Cargo details are informational; cargo operations are scoped for a later phase. The web repository uses SvelteKit and Tailwind CSS for the interface and Go for the REST API. The frontend is built as static files, embedded in the Go service, and served with the API from one process and one domain.
 
 The Flutter application in `mobile/` is a separate Git repository and is excluded from this repository.
 
@@ -21,6 +21,8 @@ Requirements: Go 1.27.3 or compatible, Node.js and npm.
 4. Start SvelteKit in a second terminal with `npm run dev:web`. The development server proxies `/api` requests to Go.
 5. After the development database is provisioned, review the SQL and apply migrations explicitly with `npm run db:migrate`. The API server and build never apply migrations automatically.
 6. Run checks with `npm run check`, Go tests with `npm test`, and build the frontend and Go executables with `npm run build`.
+
+For local Google OAuth testing, set `APP_BASE_URL=http://localhost:5173` and register `http://localhost:5173/api/v1/auth/google_oauth2/callback` in Google Cloud Console. SvelteKit serves that origin and proxies `/api` to the Go API on port 3001. Production uses `https://sweetlife.ekddigital.com/api/v1/auth/google_oauth2/callback`.
 
 The dashboard shows no fabricated financial figures. `GET /api/v1/healthz` reports process liveness; `GET /api/v1/readyz` checks database readiness and returns a problem response while PostgreSQL is unconfigured or unavailable.
 
