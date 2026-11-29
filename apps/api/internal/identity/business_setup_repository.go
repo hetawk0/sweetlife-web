@@ -91,9 +91,9 @@ func (repo *Repository) InitializeBusinessSetup(
 		VALUES (
 			$1, 'platform.business_setup.completed', 'company_group', $2,
 			jsonb_build_object(
-				'groupName', $3, 'companyName', $4, 'companyId', $5,
-				'baseCurrency', $6, 'financialYearStartMonth', $7,
-				'financialYearStartDay', $8
+				'groupName', $3::text, 'companyName', $4::text, 'companyId', $5::text,
+				'baseCurrency', $6::text, 'financialYearStartMonth', $7::integer,
+				'financialYearStartDay', $8::integer
 			)
 		)
 	`, actorID, groupID, input.GroupName, input.CompanyName, companyID,

@@ -64,6 +64,22 @@ func TestPostgresBusinessSetupCreatesCompanyOwnerAndIsIdempotent(t *testing.T) {
 		t.Fatalf("setup administrator role = %q, want owner", role)
 	}
 
+	var auditedGroupName, auditedCompanyName, auditedCurrency string
+	if err := pool.QueryRow(ctx, `
+		SELECT after_values->>'groupName', after_values->>'companyName',
+		       after_values->>'baseCurrency'
+		FROM audit_log
+		WHERE action = 'platform.business_setup.completed' AND entity_id = $1
+		ORDER BY occurred_at DESC
+		LIMIT 1
+	`, setup.GroupID).Scan(&auditedGroupName, &auditedCompanyName, &auditedCurrency); err != nil {
+		t.Fatalf("read business setup audit record: %v", err)
+	}
+	if auditedGroupName != input.GroupName || auditedCompanyName != input.CompanyName ||
+		auditedCurrency != input.BaseCurrency {
+		t.Fatalf("business setup audit values = %q, %q, %q", auditedGroupName, auditedCompanyName, auditedCurrency)
+	}
+
 	input.CompanyName = "Different Company"
 	if _, err := repository.InitializeBusinessSetup(ctx, adminID, input); !errors.Is(err, ErrBusinessSetupExists) {
 		t.Fatalf("changed setup retry error = %v", err)
