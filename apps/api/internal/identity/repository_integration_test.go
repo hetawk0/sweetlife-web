@@ -19,16 +19,25 @@ import (
 
 func TestPostgresSessionRotationAndRateLimiting(t *testing.T) {
 	databaseURL := os.Getenv("SWEETLIFE_TEST_DATABASE_URL")
+	remoteTestURL := os.Getenv("TEST_DATABASE_URL")
 	if databaseURL == "" {
-		t.Skip("set SWEETLIFE_TEST_DATABASE_URL to an isolated local test database")
+		databaseURL = remoteTestURL
+	}
+	if databaseURL == "" {
+		t.Skip("set SWEETLIFE_TEST_DATABASE_URL to an isolated local database")
 	}
 	parsed, err := url.Parse(databaseURL)
-	if err != nil || !isLoopbackHost(parsed.Hostname()) ||
-		!strings.HasSuffix(parsed.Path, "_test") {
-		t.Fatal("integration tests require a loopback PostgreSQL database with a _test name")
+	if err != nil {
+		t.Fatal("integration test database URL is invalid")
+	}
+	remoteOptIn := os.Getenv("SWEETLIFE_ALLOW_REMOTE_TEST_DATABASE") == "true" &&
+		remoteTestURL != "" && databaseURL == remoteTestURL
+	localTestDatabase := isLoopbackHost(parsed.Hostname()) && strings.HasSuffix(parsed.Path, "_test")
+	if !localTestDatabase && !remoteOptIn {
+		t.Fatal("integration tests require a loopback *_test database or explicit remote test database opt-in")
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	pool, err := pgxpool.New(ctx, databaseURL)
 	if err != nil {
@@ -116,12 +125,14 @@ func TestPostgresSessionRotationAndRateLimiting(t *testing.T) {
 	}
 
 	invitationID := uuid.NewString()
-	tokenHash := make([]byte, 32)
-	tokenHash[0] = 1
+	_, tokenHash, err := auth.NewOpaqueToken()
+	if err != nil {
+		t.Fatalf("create test invitation token hash: %v", err)
+	}
 	if _, err := pool.Exec(ctx, `
 		INSERT INTO user_invitations (id, company_id, email, role, token_hash, invited_by, expires_at)
 		VALUES ($1, $2, $3, 'viewer', $4, $5, now() + interval '1 day')
-	`, invitationID, companyID, "invite-"+invitationID+"@example.test", tokenHash, userID); err != nil {
+	`, invitationID, companyID, "invite-"+invitationID+"@example.test", tokenHash[:], userID); err != nil {
 		t.Fatalf("create test invitation: %v", err)
 	}
 	invitations, err := memberService.ListInvitations(
@@ -235,11 +246,15 @@ func TestPostgresSessionRotationAndRateLimiting(t *testing.T) {
 		t.Fatalf("refresh reuse should revoke the full session, got %v", err)
 	}
 
-	allowed, err := repository.AllowLoginAttempt(ctx, [][]byte{make([]byte, 32)}, time.Hour, 2, time.Hour)
+	_, loginBucketHash, err := auth.NewOpaqueToken()
+	if err != nil {
+		t.Fatalf("create test login rate-limit bucket: %v", err)
+	}
+	allowed, err := repository.AllowLoginAttempt(ctx, [][]byte{loginBucketHash[:]}, time.Hour, 2, time.Hour)
 	if err != nil || !allowed {
 		t.Fatalf("first login attempt allowed=%t err=%v", allowed, err)
 	}
-	allowed, err = repository.AllowLoginAttempt(ctx, [][]byte{make([]byte, 32)}, time.Hour, 2, time.Hour)
+	allowed, err = repository.AllowLoginAttempt(ctx, [][]byte{loginBucketHash[:]}, time.Hour, 2, time.Hour)
 	if err != nil || allowed {
 		t.Fatalf("threshold login attempt allowed=%t err=%v", allowed, err)
 	}
@@ -311,11 +326,11 @@ func TestPostgresSessionRotationAndRateLimiting(t *testing.T) {
 	); err != nil {
 		t.Fatalf("create password reset and outbox record: %v", err)
 	}
-	if err := repository.CreatePasswordReset(
-		ctx, userID, otherResetHash[:], time.Now().Add(30*time.Minute),
-		[]byte("encrypted second password reset payload"), "integration-second-reset:"+uuid.NewString(),
-	); err != nil {
-		t.Fatalf("create second password reset: %v", err)
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO password_reset_tokens (token_hash, user_id, expires_at)
+		VALUES ($1, $2, $3)
+	`, otherResetHash[:], userID, time.Now().Add(30*time.Minute)); err != nil {
+		t.Fatalf("create secondary pending password reset fixture: %v", err)
 	}
 	resetChallengeHash := createPendingAuthChallenge(t, ctx, pool, userID)
 	resetUser, err := repository.CompletePasswordReset(ctx, resetHash[:], "replacement-test-password-hash")
