@@ -102,6 +102,9 @@ export function isProductPage(value: unknown): value is ProductPage {
 		value.page !== null &&
 		'limit' in value.page &&
 		typeof value.page.limit === 'number' &&
+		Number.isInteger(value.page.limit) &&
+		value.page.limit >= 1 &&
+		value.page.limit <= 200 &&
 		'nextCursor' in value.page &&
 		(value.page.nextCursor === null || typeof value.page.nextCursor === 'string') &&
 		'totalCount' in value &&

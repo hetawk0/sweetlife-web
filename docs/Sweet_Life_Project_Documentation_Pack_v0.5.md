@@ -770,6 +770,7 @@ Routes are versioned under `/api/v1` and return JSON except for documented file 
 | `POST /companies/{companyID}/accounts/bulk-status` | Atomically activate or deactivate up to 200 selected accounts, respecting account hierarchy and audit requirements | Implemented |
 | `GET /companies/{companyID}/accounts/export?format=csv\|xlsx` | Export all filtered accounts (maximum 10,000 rows); a required business reason is recorded in the company audit log | Implemented |
 | `GET /companies/{companyID}/journal-entries`, `POST /companies/{companyID}/journal-entries` | Read posted entries and create immutable, balanced general journals; writes are idempotent and audited | Implemented |
+| `GET /companies/{companyID}/reports/trial-balance?asOf=` | Read company-scoped net debit and credit balances through a date; cursor-paginated with full-report totals | Implemented |
 | `POST /auth/invitations/accept` | Accept an invitation | Implemented |
 | `POST /auth/companies/{companyID}/invitations` | Legacy alias for the company invitation endpoint | Deprecated; retained for compatibility |
 | `GET /me` | Current user, companies, roles, permissions | Planned |
@@ -818,9 +819,10 @@ Set `APP_BASE_URL` to the origin currently serving the application: `http://loca
 | --- | --- |
 | `POST /companies/{companyID}/journal-entries` | Immutable manual entries with base-currency balancing, explicit USD/LRD exchange rates, audit records, and idempotent posting (implemented) |
 | `POST /companies/{companyID}/journal-entries/{id}/reversals` | Reverse a posted entry once without editing its original lines; idempotent and audited |
+| `GET /companies/{companyID}/reports/trial-balance?asOf=` | Net account balances through the selected date, with company base-currency totals and cursor pagination (implemented) |
 | `CRUD /invoices`, `POST /invoices/{id}/send` | Invoices (P1 for full feature set) |
 | `POST /period-locks` | Lock or unlock a period |
-| `GET /reports/{name}?from=&to=&filters=` | Profit and loss, balance sheet, trial balance, ledger, ageing, operational reports |
+| `GET /reports/{name}?from=&to=&filters=` | Other reports: profit and loss, balance sheet, general ledger, ageing and operational reports (planned) |
 | `POST /reports/{name}/export` | PDF or Excel export job |
 | `GET /dashboard/summary?from=&to=` | Owner dashboard figures |
 

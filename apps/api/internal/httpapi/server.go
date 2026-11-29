@@ -50,6 +50,7 @@ func NewServer(database Database, site http.Handler, routes APIHandlers) http.Ha
 		mux.Handle("/api/v1/companies/{companyID}/accounts/bulk-status", routes.Accounting)
 		mux.Handle("/api/v1/companies/{companyID}/journal-entries", routes.Accounting)
 		mux.Handle("/api/v1/companies/{companyID}/journal-entries/{entryID}/reversals", routes.Accounting)
+		mux.Handle("/api/v1/companies/{companyID}/reports/trial-balance", routes.Accounting)
 	}
 	if routes.Products != nil {
 		mux.Handle("/api/v1/companies/{companyID}/products", routes.Products)

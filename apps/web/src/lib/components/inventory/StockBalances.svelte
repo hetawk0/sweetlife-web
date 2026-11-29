@@ -43,7 +43,7 @@
 
 	function updatePageSize(value: string) {
 		const size = Number(value);
-		if ([30, 50, 100].includes(size)) onPageSizeChange(size);
+		if ([30, 50, 100, 200].includes(size)) onPageSizeChange(size);
 	}
 </script>
 
@@ -94,6 +94,7 @@
 				<option value="30">30</option>
 				<option value="50">50</option>
 				<option value="100">100</option>
+				<option value="200">200</option>
 			</select>
 		</label>
 		<button

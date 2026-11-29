@@ -85,7 +85,7 @@ func (handler *HTTPHandler) listLocations(w http.ResponseWriter, r *http.Request
 		handler.invalidQuery(w, r)
 		return
 	}
-	page, err := httpapi.ParsePageQuery(query)
+	page, err := httpapi.ParsePageQueryWithMax(query, httpapi.MaxExtendedPageLimit)
 	if err != nil {
 		handler.invalidQuery(w, r)
 		return
@@ -148,7 +148,7 @@ func (handler *HTTPHandler) listBalances(w http.ResponseWriter, r *http.Request)
 		handler.invalidQuery(w, r)
 		return
 	}
-	page, err := httpapi.ParsePageQuery(query)
+	page, err := httpapi.ParsePageQueryWithMax(query, httpapi.MaxExtendedPageLimit)
 	if err != nil {
 		handler.invalidQuery(w, r)
 		return
@@ -185,7 +185,7 @@ func (handler *HTTPHandler) listProductionRuns(w http.ResponseWriter, r *http.Re
 		handler.invalidQuery(w, r)
 		return
 	}
-	page, err := httpapi.ParsePageQuery(query)
+	page, err := httpapi.ParsePageQueryWithMax(query, httpapi.MaxExtendedPageLimit)
 	if err != nil {
 		handler.invalidQuery(w, r)
 		return

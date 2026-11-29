@@ -50,6 +50,10 @@ type testStore struct {
 	exportAudit        AccountExportAudit
 	exportCompany      string
 	exportActor        string
+	trialBalanceData   TrialBalanceData
+	trialBalanceCursor *TrialBalanceCursor
+	trialBalanceDate   time.Time
+	trialBalanceLimit  int
 }
 
 func (store *testStore) GetBaseCurrency(context.Context, string) (string, error) {
@@ -193,6 +197,19 @@ func (store *testStore) ListJournalEntries(
 		entries = entries[:limit]
 	}
 	return entries, nil
+}
+
+func (store *testStore) GetTrialBalance(
+	_ context.Context,
+	_ string,
+	asOf time.Time,
+	cursor *TrialBalanceCursor,
+	limit int,
+) (TrialBalanceData, error) {
+	store.trialBalanceDate = asOf
+	store.trialBalanceCursor = cursor
+	store.trialBalanceLimit = limit
+	return store.trialBalanceData, nil
 }
 
 func (store *testStore) CreateJournal(

@@ -91,6 +91,26 @@ func TestPostgresJournalIsBalancedIdempotentAndAppendOnly(t *testing.T) {
 		t.Fatalf("idempotent retry result = %#v, original = %#v", retry, first)
 	}
 
+	adjustment, err := service.CreateJournal(
+		ctx, companyID, actorID, "integration-adjustment-"+uuid.NewString(),
+		JournalInput{
+			Date: "2026-01-15",
+			Memo: "Integration net balance adjustment",
+			Lines: []JournalLineInput{
+				{AccountID: cashAccountID, Side: "debit", Currency: currency, AmountMinor: 1000},
+				{AccountID: cashAccountID, Side: "credit", Currency: currency, AmountMinor: 400},
+				{AccountID: capitalAccountID, Side: "credit", Currency: currency, AmountMinor: 600},
+			},
+		},
+	)
+	if err != nil {
+		t.Fatalf("create net balance adjustment: %v", err)
+	}
+	if !adjustment.Created || adjustment.DebitTotalMinor != 1000 ||
+		adjustment.CreditTotalMinor != 1000 {
+		t.Fatalf("net balance adjustment = %#v", adjustment)
+	}
+
 	reversalInput := ReversalInput{Date: "2026-01-16", Memo: "Reverse integration opening entry"}
 	reversalKey := "reverse-" + uuid.NewString()
 	reversal, err := service.ReverseJournal(
@@ -103,6 +123,30 @@ func TestPostgresJournalIsBalancedIdempotentAndAppendOnly(t *testing.T) {
 		reversal.DebitTotalMinor != 12500 || reversal.CreditTotalMinor != 12500 ||
 		reversal.Lines[0].DebitMinor != 0 || reversal.Lines[0].CreditMinor != 12500 {
 		t.Fatalf("reversal entry = %#v", reversal)
+	}
+	trialBalance, err := service.GetTrialBalance(ctx, companyID, TrialBalanceQuery{
+		AsOf: "2026-01-15",
+		Page: httpapi.PageQuery{Limit: 100},
+	})
+	if err != nil {
+		t.Fatalf("read trial balance before reversal date: %v", err)
+	}
+	if trialBalance.TotalDebitsMinor != 13100 || trialBalance.TotalCreditsMinor != 13100 ||
+		!trialBalance.Balanced || trialBalance.Page.NextCursor != nil {
+		t.Fatalf("trial balance totals = %#v", trialBalance)
+	}
+	var cashBalance, capitalBalance *TrialBalanceRow
+	for index := range trialBalance.Items {
+		switch trialBalance.Items[index].AccountCode {
+		case "1000":
+			cashBalance = &trialBalance.Items[index]
+		case "3000":
+			capitalBalance = &trialBalance.Items[index]
+		}
+	}
+	if cashBalance == nil || cashBalance.DebitMinor != 13100 ||
+		capitalBalance == nil || capitalBalance.CreditMinor != 13100 {
+		t.Fatalf("trial balance account rows = cash %#v, capital %#v", cashBalance, capitalBalance)
 	}
 	reversalRetry, err := service.ReverseJournal(
 		ctx, companyID, actorID, first.ID, reversalKey, reversalInput,

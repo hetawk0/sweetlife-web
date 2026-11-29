@@ -24,18 +24,19 @@ const (
 )
 
 var (
-	ErrInvalidRequest      = errors.New("invalid accounting request")
-	ErrNotFound            = errors.New("accounting resource not found")
-	ErrAccountConflict     = errors.New("account code already exists")
-	ErrAccountInUse        = errors.New("account structure cannot change after posting")
-	ErrAccountHasChildren  = errors.New("account has active subaccounts")
-	ErrExportTooLarge      = errors.New("account export exceeds the maximum row count")
-	ErrIdempotencyConflict = errors.New("idempotency key was already used for a different request")
-	ErrPeriodLocked        = errors.New("accounting period is locked")
-	ErrAlreadyReversed     = errors.New("journal entry has already been reversed")
-	ratePattern            = regexp.MustCompile(`^[0-9]{1,10}(\.[0-9]{1,10})?$`)
-	idempotencyPattern     = regexp.MustCompile(`^[A-Za-z0-9._:-]{8,200}$`)
-	accountCodePattern     = regexp.MustCompile(`^[A-Za-z0-9.-]{1,20}$`)
+	ErrInvalidRequest       = errors.New("invalid accounting request")
+	ErrNotFound             = errors.New("accounting resource not found")
+	ErrAccountConflict      = errors.New("account code already exists")
+	ErrAccountInUse         = errors.New("account structure cannot change after posting")
+	ErrAccountHasChildren   = errors.New("account has active subaccounts")
+	ErrExportTooLarge       = errors.New("account export exceeds the maximum row count")
+	ErrIdempotencyConflict  = errors.New("idempotency key was already used for a different request")
+	ErrPeriodLocked         = errors.New("accounting period is locked")
+	ErrAlreadyReversed      = errors.New("journal entry has already been reversed")
+	ErrReportAmountOverflow = errors.New("accounting report amount exceeds the supported range")
+	ratePattern             = regexp.MustCompile(`^[0-9]{1,10}(\.[0-9]{1,10})?$`)
+	idempotencyPattern      = regexp.MustCompile(`^[A-Za-z0-9._:-]{8,200}$`)
+	accountCodePattern      = regexp.MustCompile(`^[A-Za-z0-9.-]{1,20}$`)
 )
 
 type Account struct {
@@ -179,6 +180,9 @@ type Store interface {
 	ReverseJournal(
 		context.Context, string, string, string, string, string, time.Time, string,
 	) (JournalEntry, error)
+	GetTrialBalance(
+		context.Context, string, time.Time, *TrialBalanceCursor, int,
+	) (TrialBalanceData, error)
 }
 
 type Service struct {

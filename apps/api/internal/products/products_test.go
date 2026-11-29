@@ -195,6 +195,24 @@ func TestProductListPaginatesAndBindsCursorToFilters(t *testing.T) {
 	}
 }
 
+func TestProductListAcceptsTwoHundredRows(t *testing.T) {
+	t.Parallel()
+
+	service, err := NewService(&testStore{currency: "USD"})
+	if err != nil {
+		t.Fatalf("create product service: %v", err)
+	}
+	result, err := service.List(context.Background(), uuid.NewString(), PageQuery{
+		Page: httpapi.PageQuery{Limit: httpapi.MaxExtendedPageLimit},
+	})
+	if err != nil {
+		t.Fatalf("list products with extended page size: %v", err)
+	}
+	if result.Page.Limit != httpapi.MaxExtendedPageLimit {
+		t.Fatalf("page limit = %d, want %d", result.Page.Limit, httpapi.MaxExtendedPageLimit)
+	}
+}
+
 func TestProductCreateHandlerRequiresIdempotencyKey(t *testing.T) {
 	service, err := NewService(&testStore{})
 	if err != nil {

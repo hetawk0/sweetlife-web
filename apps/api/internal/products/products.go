@@ -18,6 +18,7 @@ import (
 
 const (
 	maxMoneyMinor int64 = 9_000_000_000_000_000
+	maxPageLimit        = httpapi.MaxExtendedPageLimit
 )
 
 var (
@@ -113,7 +114,7 @@ func (service *Service) List(
 	query PageQuery,
 ) (Page, error) {
 	if _, err := uuid.Parse(companyID); err != nil ||
-		query.Page.Limit < 1 || query.Page.Limit > httpapi.MaxPageLimit {
+		query.Page.Limit < 1 || query.Page.Limit > maxPageLimit {
 		return Page{}, ErrInvalidRequest
 	}
 	search := strings.TrimSpace(query.Search)

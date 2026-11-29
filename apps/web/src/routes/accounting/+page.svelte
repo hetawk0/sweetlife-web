@@ -3,6 +3,8 @@
 	import AccountEditor from '../../lib/components/accounting/AccountEditor.svelte';
 	import AccountDirectory from '../../lib/components/accounting/AccountDirectory.svelte';
 	import AccountDetails from '../../lib/components/accounting/AccountDetails.svelte';
+	import TrialBalanceReport from '../../lib/components/accounting/TrialBalanceReport.svelte';
+	import { currentBusinessDate } from '../../lib/business-date';
 	import {
 		accountQueryParams,
 		downloadCompanyAccountExport,
@@ -528,17 +530,6 @@
 		return { key: crypto.randomUUID(), accountId: '', side, amount: '' };
 	}
 
-	function currentBusinessDate() {
-		const parts = new Intl.DateTimeFormat('en', {
-			timeZone: 'Africa/Monrovia',
-			year: 'numeric',
-			month: '2-digit',
-			day: '2-digit'
-		}).formatToParts(new Date());
-		const get = (type: string) => parts.find((part) => part.type === type)?.value ?? '';
-		return `${get('year')}-${get('month')}-${get('day')}`;
-	}
-
 	function isSessionResult(value: unknown): value is { session: WorkspaceSession } {
 		if (typeof value !== 'object' || value === null || !('session' in value)) return false;
 		const candidate = value.session;
@@ -778,6 +769,7 @@
 					onNextPage={() => void showNextAccountPage()}
 					onPreviousPage={showPreviousAccountPage}
 				/>
+				<TrialBalanceReport {companyId} />
 				{#if editingAccount !== undefined}
 					<AccountEditor
 						{companyId}

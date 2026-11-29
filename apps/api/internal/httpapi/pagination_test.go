@@ -36,6 +36,25 @@ func TestParsePageQueryDefaultsAndBounds(t *testing.T) {
 	}
 }
 
+func TestParsePageQueryWithMaxSupportsTwoHundredRows(t *testing.T) {
+	t.Parallel()
+
+	page, err := ParsePageQueryWithMax(
+		url.Values{"limit": {"200"}}, MaxExtendedPageLimit,
+	)
+	if err != nil || page.Limit != MaxExtendedPageLimit {
+		t.Fatalf("extended page query = %#v, error = %v", page, err)
+	}
+	if _, err := ParsePageQueryWithMax(
+		url.Values{"limit": {"201"}}, MaxExtendedPageLimit,
+	); err == nil {
+		t.Fatal("limit above the configured maximum was accepted")
+	}
+	if _, err := ParsePageQueryWithMax(url.Values{}, MaxExtendedPageLimit+1); err == nil {
+		t.Fatal("unsupported page limit configuration was accepted")
+	}
+}
+
 func TestNewPageUsesLastReturnedItemForCursor(t *testing.T) {
 	t.Parallel()
 

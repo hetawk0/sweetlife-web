@@ -68,6 +68,11 @@ func (handler *HTTPHandler) Routes() http.Handler {
 			authz.PermissionJournalsManage, http.HandlerFunc(handler.reverseJournal),
 		),
 	})
+	registerAccountingRoutes(mux, "/api/v1/companies/{companyID}/reports/trial-balance", map[string]http.Handler{
+		http.MethodGet: handler.auth.RequireCompanyPermission(
+			authz.PermissionReportsRead, http.HandlerFunc(handler.getTrialBalance),
+		),
+	})
 	return mux
 }
 
@@ -181,6 +186,9 @@ func (handler *HTTPHandler) writeError(w http.ResponseWriter, r *http.Request, e
 		httpapi.WriteProblem(w, r, http.StatusConflict, "Conflict", "This idempotency key was already used for a different request.")
 	case errors.Is(err, ErrPeriodLocked), errors.Is(err, ErrAlreadyReversed):
 		httpapi.WriteProblem(w, r, http.StatusConflict, "Conflict", "The journal entry cannot be posted in the current accounting state.")
+	case errors.Is(err, ErrReportAmountOverflow):
+		slog.Error("trial balance amount exceeds supported range", "request_id", r.Header.Get("X-Request-ID"))
+		httpapi.WriteProblem(w, r, http.StatusInternalServerError, "Internal Server Error", "This report exceeds the supported amount range.")
 	default:
 		slog.Error("accounting request failed", "request_id", r.Header.Get("X-Request-ID"), "error", err)
 		httpapi.WriteProblem(w, r, http.StatusInternalServerError, "Internal Server Error", "The accounting request could not be completed.")

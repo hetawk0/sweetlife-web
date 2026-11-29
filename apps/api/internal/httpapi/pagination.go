@@ -9,9 +9,10 @@ import (
 )
 
 const (
-	DefaultPageLimit = 50
-	MaxPageLimit     = 100
-	maxCursorLength  = 2048
+	DefaultPageLimit     = 50
+	MaxPageLimit         = 100
+	MaxExtendedPageLimit = 200
+	maxCursorLength      = 2048
 )
 
 type PageQuery struct {
@@ -30,6 +31,13 @@ type PageResponse[T any] struct {
 }
 
 func ParsePageQuery(values url.Values) (PageQuery, error) {
+	return ParsePageQueryWithMax(values, MaxPageLimit)
+}
+
+func ParsePageQueryWithMax(values url.Values, maxLimit int) (PageQuery, error) {
+	if maxLimit < 1 || maxLimit > MaxExtendedPageLimit {
+		return PageQuery{}, errors.New("page limit configuration is invalid")
+	}
 	limitValue, err := singleQueryValue(values, "limit")
 	if err != nil {
 		return PageQuery{}, err
@@ -41,8 +49,8 @@ func ParsePageQuery(values url.Values) (PageQuery, error) {
 			return PageQuery{}, errors.New("limit must not be blank")
 		}
 		limit, err = strconv.Atoi(limitValue)
-		if err != nil || limit < 1 || limit > MaxPageLimit {
-			return PageQuery{}, fmt.Errorf("limit must be an integer between 1 and %d", MaxPageLimit)
+		if err != nil || limit < 1 || limit > maxLimit {
+			return PageQuery{}, fmt.Errorf("limit must be an integer between 1 and %d", maxLimit)
 		}
 	}
 

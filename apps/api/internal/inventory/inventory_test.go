@@ -106,6 +106,12 @@ func TestLocationCursorPaginationIsBoundToFilters(t *testing.T) {
 	}); !errors.Is(err, ErrInvalidRequest) {
 		t.Fatalf("cursor filter mismatch error = %v", err)
 	}
+	largePage, err := service.ListLocations(context.Background(), companyID, LocationQuery{
+		Page: httpapi.PageQuery{Limit: httpapi.MaxExtendedPageLimit}, Status: "active",
+	})
+	if err != nil || largePage.Page.Limit != httpapi.MaxExtendedPageLimit {
+		t.Fatalf("extended location page = %#v, error %v", largePage, err)
+	}
 }
 
 func TestProductionInputValidationAndNormalization(t *testing.T) {

@@ -72,7 +72,7 @@ func (handler *HTTPHandler) list(w http.ResponseWriter, r *http.Request) {
 		httpapi.WriteProblem(w, r, http.StatusBadRequest, "Bad Request", "The product list query is invalid.")
 		return
 	}
-	pageQuery, err := httpapi.ParsePageQuery(query)
+	pageQuery, err := httpapi.ParsePageQueryWithMax(query, httpapi.MaxExtendedPageLimit)
 	if err != nil {
 		httpapi.WriteProblem(w, r, http.StatusBadRequest, "Bad Request", "The product list query is invalid.")
 		return

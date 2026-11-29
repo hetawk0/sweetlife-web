@@ -448,7 +448,7 @@ func (service *Service) ApproveProductionRun(
 
 func validCompanyPage(companyID string, limit int) bool {
 	_, err := uuid.Parse(companyID)
-	return err == nil && limit >= 1 && limit <= httpapi.MaxPageLimit
+	return err == nil && limit >= 1 && limit <= httpapi.MaxExtendedPageLimit
 }
 
 func normalizeSearch(value string) (string, error) {

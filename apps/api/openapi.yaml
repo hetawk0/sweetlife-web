@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: Sweet Life API
   version: 1.0.0
-  description: Versioned API. Identity, business setup, the accounting ledger, company product catalogue, production recording, and approval-backed warehouse stock are implemented. Stock issues and adjustments, sales, agent settlement, and related water operations remain in progress.
+  description: Versioned API. Identity, business setup, the accounting ledger and trial balance, company product catalogue, production recording, and approval-backed warehouse stock are implemented. Stock issues and adjustments, sales, agent settlement, and related water operations remain in progress.
 servers:
   - url: /
 paths:
@@ -57,7 +57,7 @@ paths:
         - $ref: "#/components/parameters/CompanyID"
         - name: limit
           in: query
-          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+          schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
         - name: cursor
           in: query
           schema: { type: string, maxLength: 2048 }
@@ -151,7 +151,7 @@ paths:
       security: [{ accessCookie: [] }]
       parameters:
         - $ref: "#/components/parameters/CompanyID"
-        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
         - { name: cursor, in: query, schema: { type: string, maxLength: 2048 } }
         - { name: search, in: query, schema: { type: string, maxLength: 100 } }
         - { name: status, in: query, schema: { type: string, enum: [active, inactive, all], default: active } }
@@ -212,7 +212,7 @@ paths:
       parameters:
         - $ref: "#/components/parameters/CompanyID"
         - { name: locationId, in: query, required: true, schema: { type: string, format: uuid } }
-        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
         - { name: cursor, in: query, schema: { type: string, maxLength: 2048 } }
         - { name: search, in: query, schema: { type: string, maxLength: 100 } }
         - { name: status, in: query, schema: { type: string, enum: [active, inactive, all], default: all } }
@@ -236,7 +236,7 @@ paths:
       security: [{ accessCookie: [] }]
       parameters:
         - $ref: "#/components/parameters/CompanyID"
-        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
         - { name: cursor, in: query, schema: { type: string, maxLength: 2048 } }
         - { name: locationId, in: query, schema: { type: string, format: uuid } }
         - { name: search, in: query, schema: { type: string, maxLength: 100 } }
@@ -1139,6 +1139,36 @@ paths:
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
         "409": { $ref: "#/components/responses/Problem" }
+  /api/v1/companies/{companyID}/reports/trial-balance:
+    get:
+      operationId: getCompanyTrialBalance
+      summary: Read the company trial balance as of a date
+      description: Requires reports.read. Amounts are in the company's base currency and include all posted journal entries through the selected date.
+      tags: [Accounting]
+      security: [{ accessCookie: [] }]
+      parameters:
+        - $ref: "#/components/parameters/CompanyID"
+        - name: asOf
+          in: query
+          required: true
+          schema: { type: string, format: date }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+        - name: cursor
+          in: query
+          schema: { type: string, maxLength: 2048 }
+      responses:
+        "200":
+          description: A company-scoped, cursor-paginated trial balance with full-report totals.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TrialBalanceReport" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "500": { $ref: "#/components/responses/Problem" }
   /api/v1/companies/{companyID}/journal-entries:
     get:
       operationId: listCompanyJournalEntries
@@ -1756,6 +1786,30 @@ components:
           type: array
           items: { $ref: "#/components/schemas/Account" }
         count: { type: integer, minimum: 1, maximum: 200 }
+    TrialBalanceRow:
+      type: object
+      required: [accountId, accountCode, accountName, accountType, debitMinor, creditMinor]
+      properties:
+        accountId: { type: string, format: uuid }
+        accountCode: { type: string }
+        accountName: { type: string }
+        accountType: { type: string, enum: [asset, liability, equity, income, expense] }
+        debitMinor: { type: integer, minimum: 0, maximum: 9000000000000000 }
+        creditMinor: { type: integer, minimum: 0, maximum: 9000000000000000 }
+    TrialBalanceReport:
+      type: object
+      required: [asOf, baseCurrency, items, page, totalCount, totalDebitsMinor, totalCreditsMinor, balanced]
+      properties:
+        asOf: { type: string, format: date }
+        baseCurrency: { type: string, enum: [USD, LRD] }
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/TrialBalanceRow" }
+        page: { $ref: "#/components/schemas/PageInfo" }
+        totalCount: { type: integer, minimum: 0 }
+        totalDebitsMinor: { type: integer, minimum: 0, maximum: 9000000000000000 }
+        totalCreditsMinor: { type: integer, minimum: 0, maximum: 9000000000000000 }
+        balanced: { type: boolean }
     JournalLineInput:
       type: object
       additionalProperties: false
@@ -1811,7 +1865,7 @@ components:
       type: object
       required: [limit, nextCursor]
       properties:
-        limit: { type: integer, minimum: 1, maximum: 100 }
+        limit: { type: integer, minimum: 1, maximum: 200 }
         nextCursor: { type: [string, "null"] }
     Problem:
       type: object
