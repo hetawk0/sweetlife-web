@@ -7,8 +7,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/enochdongbo/sweetlife-web/apps/api/internal/authz"
-	"github.com/enochdongbo/sweetlife-web/apps/api/internal/httpapi"
+	"github.com/hetawk0/sweetlife-web/apps/api/internal/authz"
+	"github.com/hetawk0/sweetlife-web/apps/api/internal/httpapi"
 )
 
 type CompanyHTTPHandler struct {

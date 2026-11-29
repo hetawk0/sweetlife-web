@@ -7,8 +7,8 @@ import (
 	"os"
 	"time"
 
-	"github.com/enochdongbo/sweetlife-web/apps/api/internal/config"
-	"github.com/enochdongbo/sweetlife-web/db"
+	"github.com/hetawk0/sweetlife-web/apps/api/internal/config"
+	"github.com/hetawk0/sweetlife-web/db"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/joho/godotenv"
 )

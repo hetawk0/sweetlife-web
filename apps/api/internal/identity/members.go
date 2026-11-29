@@ -9,9 +9,9 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/enochdongbo/sweetlife-web/apps/api/internal/authz"
-	"github.com/enochdongbo/sweetlife-web/apps/api/internal/httpapi"
 	"github.com/google/uuid"
+	"github.com/hetawk0/sweetlife-web/apps/api/internal/authz"
+	"github.com/hetawk0/sweetlife-web/apps/api/internal/httpapi"
 )
 
 type MemberStore interface {

@@ -6,7 +6,7 @@
 >
 > **Scope change to confirm.** The client draft says a full accounting system, payroll, tax management and advanced financial reporting are *not* assumed. Our primary goal is now a QuickBooks-style bookkeeping product **plus** the water company operations. This changes budget and timeline, so it must be agreed in writing before build starts (see section 1.9).
 
-> **Implementation decision (2026-11-29).** Follow the BibleStage single-deployment pattern: build SvelteKit as static assets, embed them in the Go API binary, and serve web routes and `/api/v1` from one Go process and one domain. Keep Tailwind CSS and keep business logic in Go rather than duplicating it in SvelteKit endpoints. The selected initial host is Vercel's Go framework runtime (Beta); configure the project root at the repository root and use the repository `vercel.json` build command. Keep the existing Vercel Git connection unchanged and deploy manually from the local checkout. Verify database connectivity, domain/TLS, OAuth and email outbox worker lifecycle in preview before production.
+> **Implementation decision (2026-11-29).** Follow the BibleStage single-deployment pattern: build SvelteKit as static assets, embed them in the Go API binary, and serve web routes and `/api/v1` from one Go process and one domain. Keep Tailwind CSS and keep business logic in Go rather than duplicating it in SvelteKit endpoints. The selected initial host is Vercel's Go framework runtime (Beta); configure the project root at the repository root and use the root `cmd/api/main.go` runtime entrypoint plus repository `vercel.json` build command. The Vercel and local entrypoints share the same Go server startup package. Keep the existing Vercel Git connection unchanged and deploy manually from the local checkout. Verify database connectivity, domain/TLS, OAuth and email outbox worker lifecycle in preview before production.
 >
 > **Hosting and technology.** Vercel Go runtime is selected for initial deployment testing. Its runtime is Beta; production use remains gated on a successful preview, verified database access, confirmed costs and reliable notification delivery.
 
@@ -542,10 +542,12 @@ Every figure on the agent statement shall be traceable to individual records (FR
 
 ```
 .
+├── cmd/api/              # Vercel Go runtime entrypoint
 ├── apps/
 │   ├── web/              # SvelteKit + TypeScript + Tailwind static frontend
 │   └── api/              # Go API and the single production server
-│       ├── cmd/api/
+│       ├── cmd/api/       # Local API server entrypoint
+│       ├── server/        # Shared server startup for both entrypoints
 │       └── internal/
 │           ├── httpapi/  auth/  company/  contacts/  catalog/
 │           ├── inventory/  production/  agents/  sales/
@@ -588,7 +590,7 @@ Every figure on the agent statement shall be traceable to individual records (FR
 
 **Deployment shape**
 
-The SvelteKit build is static output embedded into the Go API binary. One Go process serves the UI and `/api/v1` on one domain. The Vercel Go runtime is the selected initial test host; it is Beta. Set the Vercel project root to this repository, then use the root `vercel.json` build command. Keep the current Vercel Git connection unchanged and deploy manually from the local checkout. Do not promote to production until the preview verifies database access, backups, domain/TLS, OAuth and reliable email outbox processing.
+The SvelteKit build is static output embedded into the Go API binary. One Go process serves the UI and `/api/v1` on one domain. The Vercel Go runtime is the selected initial test host; it is Beta. Set the Vercel project root to this repository, then use the root `vercel.json` build command and `cmd/api/main.go` entrypoint. Keep the current Vercel Git connection unchanged and deploy manually from the local checkout. Do not promote to production until the preview verifies database access, backups, domain/TLS, OAuth and reliable email outbox processing.
 
 | Part | Where | Notes |
 | --- | --- | --- |

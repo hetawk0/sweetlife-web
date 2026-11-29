@@ -12,9 +12,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/enochdongbo/sweetlife-web/apps/api/internal/auth"
-	"github.com/enochdongbo/sweetlife-web/apps/api/internal/email"
-	"github.com/enochdongbo/sweetlife-web/apps/api/internal/notifications"
+	"github.com/hetawk0/sweetlife-web/apps/api/internal/auth"
+	"github.com/hetawk0/sweetlife-web/apps/api/internal/email"
+	"github.com/hetawk0/sweetlife-web/apps/api/internal/notifications"
 )
 
 var (

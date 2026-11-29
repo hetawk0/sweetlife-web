@@ -10,9 +10,9 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/enochdongbo/sweetlife-web/apps/api/internal/auth"
-	"github.com/enochdongbo/sweetlife-web/apps/api/internal/email"
-	"github.com/enochdongbo/sweetlife-web/apps/api/internal/notifications"
+	"github.com/hetawk0/sweetlife-web/apps/api/internal/auth"
+	"github.com/hetawk0/sweetlife-web/apps/api/internal/email"
+	"github.com/hetawk0/sweetlife-web/apps/api/internal/notifications"
 )
 
 func (service *AccountService) UpdateProfile(ctx context.Context, userID, fullName string) error {

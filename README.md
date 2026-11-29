@@ -32,7 +32,7 @@ Run the production web/API build with `./bin/sweetlife` from the repository root
 
 - `.env` files, dependencies, generated frontend assets and build output are ignored. `.env.example` contains placeholders only.
 - `mobile/` is its own Git repository and must be pushed from inside that directory, never from this web repository.
-- The selected initial deployment target is Vercel's Go framework runtime. It is currently Beta. The repository-level `vercel.json` builds the SvelteKit static site into the Go embed directory, then builds only the API server binary. Set the Vercel project root directory to the repository root; keep the existing Git connection unchanged.
+- The selected initial deployment target is Vercel's Go framework runtime. It is currently Beta. The repository-level `vercel.json` builds the SvelteKit static site into the Go embed directory; Vercel compiles the root `cmd/api/main.go` entrypoint, which delegates to the shared API server startup package. Set the Vercel project root directory to the repository root; keep the existing Git connection unchanged.
 - Deploy previews first with the Vercel CLI from the repository root. Before production, verify the `PORT`-bound Go server, database connectivity, DNS/TLS, OAuth callback, and notification delivery. The email outbox worker polls continuously; confirm its lifecycle under Vercel before relying on it in production.
 - The requested application origin is `https://sweetlife.ekddigital.com`. Apply reviewed database migrations separately before deploying code that depends on them.
 - Use `main` for the web repository's production branch. Keep migrations reviewed and separately applied before deploying code that depends on them.

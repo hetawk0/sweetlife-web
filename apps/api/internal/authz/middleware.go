@@ -4,7 +4,7 @@ import (
 	"context"
 	"net/http"
 
-	"github.com/enochdongbo/sweetlife-web/apps/api/internal/httpapi"
+	"github.com/hetawk0/sweetlife-web/apps/api/internal/httpapi"
 )
 
 type Principal struct {

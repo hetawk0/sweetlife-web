@@ -1,4 +1,4 @@
-module github.com/enochdongbo/sweetlife-web
+module github.com/hetawk0/sweetlife-web
 
 go 1.27.3
 

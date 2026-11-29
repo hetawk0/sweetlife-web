@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/enochdongbo/sweetlife-web/apps/api/internal/auth"
+	"github.com/hetawk0/sweetlife-web/apps/api/internal/auth"
 )
 
 type fakeAuthenticatorStore struct {

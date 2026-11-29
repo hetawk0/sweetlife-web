@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/enochdongbo/sweetlife-web/apps/api/internal/email"
 	"github.com/google/uuid"
+	"github.com/hetawk0/sweetlife-web/apps/api/internal/email"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )

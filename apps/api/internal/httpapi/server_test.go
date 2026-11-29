@@ -8,7 +8,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/enochdongbo/sweetlife-web/apps/api/internal/website"
+	"github.com/hetawk0/sweetlife-web/apps/api/internal/website"
 	"testing/fstest"
 )
 

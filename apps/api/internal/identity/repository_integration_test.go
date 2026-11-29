@@ -10,10 +10,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/enochdongbo/sweetlife-web/apps/api/internal/auth"
-	"github.com/enochdongbo/sweetlife-web/apps/api/internal/httpapi"
-	"github.com/enochdongbo/sweetlife-web/db"
 	"github.com/google/uuid"
+	"github.com/hetawk0/sweetlife-web/apps/api/internal/auth"
+	"github.com/hetawk0/sweetlife-web/apps/api/internal/httpapi"
+	"github.com/hetawk0/sweetlife-web/db"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
