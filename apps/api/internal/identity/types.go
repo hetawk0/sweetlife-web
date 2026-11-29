@@ -29,13 +29,14 @@ var (
 )
 
 type User struct {
-	ID           string
-	FullName     string
-	Email        string
-	PasswordHash string
-	PlatformRole string
-	IsActive     bool
-	MFAEnabled   bool
+	ID                     string
+	FullName               string
+	Email                  string
+	PasswordHash           string
+	PlatformRole           string
+	IsActive               bool
+	MFAEnabled             bool
+	PasswordChangeRequired bool
 }
 
 type Membership struct {
@@ -45,20 +46,21 @@ type Membership struct {
 }
 
 type Session struct {
-	ID            string       `json:"id"`
-	UserID        string       `json:"userId"`
-	FullName      string       `json:"fullName"`
-	Email         string       `json:"email"`
-	EmailVerified bool         `json:"emailVerified"`
-	PlatformRole  string       `json:"platformRole"`
-	Memberships   []Membership `json:"memberships"`
-	DeviceName    string       `json:"deviceName"`
-	CreatedAt     time.Time    `json:"createdAt"`
-	LastSeenAt    time.Time    `json:"lastSeenAt"`
-	AccessExpires time.Time    `json:"accessExpiresAt"`
-	ExpiresAt     time.Time    `json:"expiresAt"`
-	CSRFTokenHash []byte       `json:"-"`
-	MFAVerifiedAt *time.Time   `json:"-"`
+	ID                     string       `json:"id"`
+	UserID                 string       `json:"userId"`
+	FullName               string       `json:"fullName"`
+	Email                  string       `json:"email"`
+	EmailVerified          bool         `json:"emailVerified"`
+	PasswordChangeRequired bool         `json:"passwordChangeRequired,omitempty"`
+	PlatformRole           string       `json:"platformRole"`
+	Memberships            []Membership `json:"memberships"`
+	DeviceName             string       `json:"deviceName"`
+	CreatedAt              time.Time    `json:"createdAt"`
+	LastSeenAt             time.Time    `json:"lastSeenAt"`
+	AccessExpires          time.Time    `json:"accessExpiresAt"`
+	ExpiresAt              time.Time    `json:"expiresAt"`
+	CSRFTokenHash          []byte       `json:"-"`
+	MFAVerifiedAt          *time.Time   `json:"-"`
 }
 
 type SessionInput struct {

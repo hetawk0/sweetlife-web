@@ -13,6 +13,7 @@ import (
 	"github.com/hetawk0/sweetlife-web/apps/api/internal/accounting"
 	"github.com/hetawk0/sweetlife-web/apps/api/internal/auth"
 	"github.com/hetawk0/sweetlife-web/apps/api/internal/config"
+	"github.com/hetawk0/sweetlife-web/apps/api/internal/contacts"
 	"github.com/hetawk0/sweetlife-web/apps/api/internal/email"
 	"github.com/hetawk0/sweetlife-web/apps/api/internal/httpapi"
 	"github.com/hetawk0/sweetlife-web/apps/api/internal/identity"
@@ -136,6 +137,19 @@ func Run() error {
 			return err
 		}
 		routes.Companies = companyHandler.Routes()
+		contactRepository, err := contacts.NewRepository(pool)
+		if err != nil {
+			return err
+		}
+		contactService, err := contacts.NewService(contactRepository)
+		if err != nil {
+			return err
+		}
+		contactHandler, err := contacts.NewHTTPHandler(authHandler, contactService)
+		if err != nil {
+			return err
+		}
+		routes.Contacts = contactHandler.Routes()
 		accountingRepository, err := accounting.NewRepository(pool)
 		if err != nil {
 			return err

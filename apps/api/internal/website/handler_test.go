@@ -32,6 +32,7 @@ func TestHandlerServesAssetsAndApplicationFallback(t *testing.T) {
 		{name: "prerendered flat page", path: "/about", wantStatus: http.StatusOK, wantContentType: "text/html; charset=utf-8", wantBody: "<html>about</html>"},
 		{name: "prerendered page", path: "/reports", wantStatus: http.StatusOK, wantContentType: "text/html; charset=utf-8", wantBody: "<html>reports</html>"},
 		{name: "spa route", path: "/users/active", wantStatus: http.StatusOK, wantContentType: "text/html; charset=utf-8", wantBody: "<html>app</html>"},
+		{name: "contacts workspace route", path: "/contacts", wantStatus: http.StatusOK, wantContentType: "text/html; charset=utf-8", wantBody: "<html>app</html>"},
 		{name: "static asset", path: "/favicon.ico", wantStatus: http.StatusOK, wantBody: "icon"},
 		{name: "webp asset", path: "/logo.webp", wantStatus: http.StatusOK, wantContentType: "image/webp", wantBody: "image"},
 		{name: "missing asset", path: "/missing.js", wantStatus: http.StatusNotFound},

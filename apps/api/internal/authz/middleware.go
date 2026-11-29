@@ -36,6 +36,11 @@ func RequireCompanyPermission(permission Permission, next http.Handler) http.Han
 			httpapi.WriteProblem(w, r, http.StatusBadRequest, "Bad Request", "A company identifier is required.")
 			return
 		}
+		if permission == PermissionUsersManage &&
+			HasPlatformPermission(principal.PlatformRole, PermissionPlatformManage) {
+			next.ServeHTTP(w, r)
+			return
+		}
 		role, member := principal.CompanyRoles[companyID]
 		if !member || !HasCompanyPermission(role, permission) {
 			httpapi.WriteProblem(w, r, http.StatusForbidden, "Forbidden", "You are not allowed to perform this operation.")

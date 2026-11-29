@@ -19,6 +19,7 @@ type Database interface {
 type APIHandlers struct {
 	Auth          http.Handler
 	Companies     http.Handler
+	Contacts      http.Handler
 	Accounting    http.Handler
 	Products      http.Handler
 	Inventory     http.Handler
@@ -52,6 +53,12 @@ func NewServer(database Database, site http.Handler, routes APIHandlers) http.Ha
 		mux.Handle("/api/v1/companies/{companyID}/journal-entries", routes.Accounting)
 		mux.Handle("/api/v1/companies/{companyID}/journal-entries/{entryID}/reversals", routes.Accounting)
 		mux.Handle("/api/v1/companies/{companyID}/reports/trial-balance", routes.Accounting)
+	}
+	if routes.Contacts != nil {
+		mux.Handle("/api/v1/companies/{companyID}/customers", routes.Contacts)
+		mux.Handle("/api/v1/companies/{companyID}/customers/{contactID}", routes.Contacts)
+		mux.Handle("/api/v1/companies/{companyID}/suppliers", routes.Contacts)
+		mux.Handle("/api/v1/companies/{companyID}/suppliers/{contactID}", routes.Contacts)
 	}
 	if routes.Products != nil {
 		mux.Handle("/api/v1/companies/{companyID}/products", routes.Products)

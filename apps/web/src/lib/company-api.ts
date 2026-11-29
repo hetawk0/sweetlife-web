@@ -6,6 +6,7 @@ export interface CompanyMember {
 	status: 'active' | 'deactivated';
 	joinedAt: string;
 	updatedAt: string;
+	passwordChangeRequired: boolean;
 }
 
 export interface CompanyInvitation {
@@ -16,6 +17,12 @@ export interface CompanyInvitation {
 	emailDeliveryStatus: 'missing' | 'queued' | 'sending' | 'accepted' | 'retrying' | 'failed';
 	createdAt: string;
 	expiresAt: string;
+}
+
+export interface AdminCompany {
+	companyId: string;
+	name: string;
+	baseCurrency: 'USD' | 'LRD';
 }
 
 export interface CursorPage<T> {
@@ -34,6 +41,10 @@ export function isInvitationPage(value: unknown): value is CursorPage<CompanyInv
 	return isCursorPage(value, isCompanyInvitation);
 }
 
+export function isAdminCompanyPage(value: unknown): value is CursorPage<AdminCompany> {
+	return isCursorPage(value, isAdminCompany);
+}
+
 export function isCompanyMember(value: unknown): value is CompanyMember {
 	return (
 		isRecord(value) &&
@@ -43,7 +54,8 @@ export function isCompanyMember(value: unknown): value is CompanyMember {
 		typeof value.role === 'string' &&
 		(value.status === 'active' || value.status === 'deactivated') &&
 		typeof value.joinedAt === 'string' &&
-		typeof value.updatedAt === 'string'
+		typeof value.updatedAt === 'string' &&
+		typeof value.passwordChangeRequired === 'boolean'
 	);
 }
 
@@ -62,6 +74,15 @@ export function isCompanyInvitation(value: unknown): value is CompanyInvitation 
 			value.emailDeliveryStatus === 'failed') &&
 		typeof value.createdAt === 'string' &&
 		typeof value.expiresAt === 'string'
+	);
+}
+
+export function isAdminCompany(value: unknown): value is AdminCompany {
+	return (
+		isRecord(value) &&
+		typeof value.companyId === 'string' &&
+		typeof value.name === 'string' &&
+		(value.baseCurrency === 'USD' || value.baseCurrency === 'LRD')
 	);
 }
 

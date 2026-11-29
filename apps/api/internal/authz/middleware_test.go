@@ -33,6 +33,32 @@ func TestCompanyPermissionRequiresExplicitMembership(t *testing.T) {
 	}
 }
 
+func TestPlatformSuperAdminCanManageUsersWithoutCompanyDataAccess(t *testing.T) {
+	t.Parallel()
+
+	next := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	})
+	principal := Principal{UserID: "admin", PlatformRole: PlatformSuperAdmin}
+	request := httptest.NewRequest(http.MethodGet, "/api/v1/companies/acme/members", nil)
+	request.SetPathValue("companyID", "acme")
+	request = request.WithContext(WithPrincipal(request.Context(), principal))
+	response := httptest.NewRecorder()
+	RequireCompanyPermission(PermissionUsersManage, next).ServeHTTP(response, request)
+	if response.Code != http.StatusNoContent {
+		t.Fatalf("platform admin member management status = %d, want %d", response.Code, http.StatusNoContent)
+	}
+
+	request = httptest.NewRequest(http.MethodGet, "/api/v1/companies/acme/reports", nil)
+	request.SetPathValue("companyID", "acme")
+	request = request.WithContext(WithPrincipal(request.Context(), principal))
+	response = httptest.NewRecorder()
+	RequireCompanyPermission(PermissionReportsRead, next).ServeHTTP(response, request)
+	if response.Code != http.StatusForbidden {
+		t.Fatalf("platform admin company data access status = %d, want %d", response.Code, http.StatusForbidden)
+	}
+}
+
 func TestPlatformPermissionDoesNotUseCompanyRole(t *testing.T) {
 	t.Parallel()
 

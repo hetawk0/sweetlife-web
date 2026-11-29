@@ -99,7 +99,8 @@ func (repo *Repository) ChangePassword(
 		return ErrInvalidCredentials
 	}
 	if _, err := tx.Exec(ctx, `
-		UPDATE users SET password_hash = $2, updated_at = now()
+		UPDATE users
+		SET password_hash = $2, password_change_required = false, updated_at = now()
 		WHERE id = $1
 	`, userID, passwordHash); err != nil {
 		return fmt.Errorf("update account password: %w", err)

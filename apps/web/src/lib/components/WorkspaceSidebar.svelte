@@ -13,7 +13,7 @@
 			platformRole?: string;
 			memberships: Membership[];
 		};
-		active: 'overview' | 'products' | 'stock' | 'production' | 'agents' | 'profile' | 'setup' | 'accounting' | 'team';
+		active: 'overview' | 'products' | 'stock' | 'production' | 'agents' | 'contacts' | 'profile' | 'setup' | 'accounting' | 'team';
 		selectedCompanyId?: string;
 		onSelectCompany?: (companyId: string) => void;
 	}
@@ -26,7 +26,6 @@
 		{ name: 'Production', mark: 'PR', roles: ['owner', 'manager', 'warehouse'] },
 		{ name: 'Money', mark: 'MO', roles: ['owner', 'manager', 'accountant', 'agent'] },
 		{ name: 'Expenses', mark: 'EX', roles: ['owner', 'manager', 'accountant', 'agent'] },
-		{ name: 'Contacts', mark: 'CO', roles: ['owner', 'manager', 'accountant', 'agent'] },
 		{ name: 'Reports', mark: 'RE', roles: ['owner', 'manager', 'accountant', 'viewer', 'agent'] }
 	];
 
@@ -133,6 +132,16 @@
 				<span>Agents</span>
 			</a>
 		{/if}
+		{#if session.memberships.some((membership) => ['owner', 'manager', 'accountant', 'agent'].includes(membership.role))}
+			<a
+				href="/contacts"
+				class={active === 'contacts' ? activeLinkClasses : idleLinkClasses}
+				aria-current={active === 'contacts' ? 'page' : undefined}
+			>
+				<span class="w-6 text-center text-[0.64rem] font-bold" aria-hidden="true">CO</span>
+				<span>Contacts</span>
+			</a>
+		{/if}
 		{#each sections.filter((section) => !['Stock', 'Production'].includes(section.name) && session.memberships.some((membership) => section.roles.includes(membership.role))) as section}
 			<div
 				class="flex min-h-10 items-center gap-3 rounded-lg px-3 text-sm text-nav-text/80 max-md:min-h-9 max-md:px-2 max-md:text-xs"
@@ -161,7 +170,7 @@
 		<p class="mb-1 ml-2 mt-5 text-[0.62rem] font-bold tracking-[0.12em] text-nav-text/70 max-md:hidden">
 			ACCOUNT
 		</p>
-		{#if session.memberships.some((membership) => membership.role === 'owner')}
+		{#if session.platformRole === 'super_admin' || session.memberships.some((membership) => membership.role === 'owner')}
 			<a
 				href="/team"
 				class={active === 'team' ? activeLinkClasses : idleLinkClasses}

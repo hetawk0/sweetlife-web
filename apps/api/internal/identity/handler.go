@@ -38,6 +38,7 @@ type HTTPHandler struct {
 	googleOAuth *auth.GoogleOAuth
 	accounts    *AccountService
 	setup       *BusinessSetupService
+	members     *MemberService
 }
 
 func NewHTTPHandler(
@@ -75,6 +76,10 @@ func (handler *HTTPHandler) SetBusinessSetupService(setup *BusinessSetupService)
 	handler.setup = setup
 }
 
+func (handler *HTTPHandler) SetMemberService(members *MemberService) {
+	handler.members = members
+}
+
 func (handler *HTTPHandler) Routes() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /google", handler.beginGoogleOAuth)
@@ -93,6 +98,7 @@ func (handler *HTTPHandler) Routes() http.Handler {
 	mux.HandleFunc("PATCH /system/security-settings", handler.updateSystemSecuritySettings)
 	mux.HandleFunc("GET /system/business-setup", handler.getBusinessSetup)
 	mux.HandleFunc("PUT /system/business-setup", handler.initializeBusinessSetup)
+	mux.HandleFunc("GET /system/companies", handler.listSystemCompanies)
 	mux.HandleFunc("POST /password-resets", handler.requestPasswordReset)
 	mux.HandleFunc("POST /password-resets/complete", handler.completePasswordReset)
 	mux.HandleFunc("POST /sessions", handler.createSession)
@@ -563,6 +569,13 @@ func (handler *HTTPHandler) Authenticate(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		session, ok := handler.authenticatedSession(w, r)
 		if !ok {
+			return
+		}
+		if session.PasswordChangeRequired {
+			httpapi.WriteProblem(
+				w, r, http.StatusForbidden, "Password Change Required",
+				"Change your password before accessing company resources.",
+			)
 			return
 		}
 		roles := make(map[string]authz.CompanyRole, len(session.Memberships))

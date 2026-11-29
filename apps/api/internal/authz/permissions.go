@@ -38,6 +38,8 @@ const (
 	PermissionExpensesApprove    Permission = "expenses.approve"
 	PermissionJournalsManage     Permission = "journals.manage"
 	PermissionAccountsManage     Permission = "accounts.manage"
+	PermissionContactsRead       Permission = "contacts.read"
+	PermissionContactsManage     Permission = "contacts.manage"
 	PermissionProductsRead       Permission = "products.read"
 	PermissionProductsManage     Permission = "products.manage"
 	PermissionPeriodsManage      Permission = "periods.manage"
@@ -72,6 +74,8 @@ var companyPermissions = map[CompanyRole]map[Permission]struct{}{
 		PermissionExpensesApprove,
 		PermissionJournalsManage,
 		PermissionAccountsManage,
+		PermissionContactsRead,
+		PermissionContactsManage,
 		PermissionPeriodsManage,
 		PermissionUsersManage,
 		PermissionAuditRead,
@@ -80,6 +84,8 @@ var companyPermissions = map[CompanyRole]map[Permission]struct{}{
 		PermissionDashboardRead,
 		PermissionReportsRead,
 		PermissionProductsRead,
+		PermissionContactsRead,
+		PermissionContactsManage,
 		PermissionProductsManage,
 		PermissionStockRead,
 		PermissionProductionRecord,
@@ -103,6 +109,8 @@ var companyPermissions = map[CompanyRole]map[Permission]struct{}{
 		PermissionDashboardRead,
 		PermissionReportsRead,
 		PermissionProductsRead,
+		PermissionContactsRead,
+		PermissionContactsManage,
 		PermissionPaymentsRecord,
 		PermissionExpensesRecord,
 		PermissionJournalsManage,
@@ -121,6 +129,8 @@ var companyPermissions = map[CompanyRole]map[Permission]struct{}{
 	),
 	RoleAgent: permissionSet(
 		PermissionProductsRead,
+		PermissionContactsRead,
+		PermissionContactsManage,
 		PermissionAgentStockRead,
 		PermissionAgentStockConfirm,
 		PermissionSalesReadOwn,

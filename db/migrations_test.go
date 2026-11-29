@@ -44,3 +44,19 @@ func TestMigrationsIncludeAccountingLedger(t *testing.T) {
 		t.Fatalf("expected accounting ledger migration to be embedded: %v", err)
 	}
 }
+
+func TestMigrationsIncludeBusinessContacts(t *testing.T) {
+	t.Parallel()
+
+	if _, err := fs.Stat(Migrations(), "migrations/0017_business_contacts.sql"); err != nil {
+		t.Fatalf("expected business contacts migration to be embedded: %v", err)
+	}
+}
+
+func TestMigrationsIncludeMemberPasswordPolicy(t *testing.T) {
+	t.Parallel()
+
+	if _, err := fs.Stat(Migrations(), "migrations/0018_member_admin_password_policy.sql"); err != nil {
+		t.Fatalf("expected member password policy migration to be embedded: %v", err)
+	}
+}

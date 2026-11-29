@@ -11,19 +11,30 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/hetawk0/sweetlife-web/apps/api/internal/auth"
 	"github.com/hetawk0/sweetlife-web/apps/api/internal/httpapi"
 )
 
 type fakeMemberStore struct {
-	members      []CompanyMember
-	listedStatus string
-	listedRole   string
-	listedSearch string
-	listedCursor *memberCursor
-	listedLimit  int
-	update       MemberUpdate
-	updateCalls  int
-	revokeCalls  int
+	members               []CompanyMember
+	adminCompanies        []AdminCompany
+	member                CompanyMember
+	listedStatus          string
+	listedRole            string
+	listedSearch          string
+	listedCursor          *memberCursor
+	listedLimit           int
+	listedCompanySearch   string
+	listedCompanyCursor   *memberCursor
+	listedCompanyLimit    int
+	update                MemberUpdate
+	updateCalls           int
+	create                MemberCreate
+	createCalls           int
+	password              string
+	passwordRequireChange bool
+	passwordCalls         int
+	revokeCalls           int
 }
 
 func (store *fakeMemberStore) ListMembers(
@@ -40,6 +51,32 @@ func (store *fakeMemberStore) ListMembers(
 	return store.members, nil
 }
 
+func (store *fakeMemberStore) ListAdminCompanies(
+	_ context.Context,
+	search string,
+	cursor *memberCursor,
+	limit int,
+) ([]AdminCompany, error) {
+	store.listedCompanySearch = search
+	store.listedCompanyCursor = cursor
+	store.listedCompanyLimit = limit
+	return store.adminCompanies, nil
+}
+
+func (store *fakeMemberStore) GetMember(
+	context.Context, string, string,
+) (CompanyMember, error) {
+	return store.member, nil
+}
+
+func (store *fakeMemberStore) CreateMember(
+	_ context.Context, _, _ string, input MemberCreate,
+) (CompanyMember, error) {
+	store.createCalls++
+	store.create = input
+	return store.member, nil
+}
+
 func (store *fakeMemberStore) UpdateMember(
 	_ context.Context,
 	_, _, _ string,
@@ -48,6 +85,15 @@ func (store *fakeMemberStore) UpdateMember(
 	store.updateCalls++
 	store.update = update
 	return CompanyMember{}, nil
+}
+
+func (store *fakeMemberStore) SetMemberPassword(
+	_ context.Context, _, _, _, password string, requireChange bool,
+) error {
+	store.passwordCalls++
+	store.password = password
+	store.passwordRequireChange = requireChange
+	return nil
 }
 
 func (store *fakeMemberStore) ListPendingInvitations(
@@ -98,6 +144,50 @@ func TestMemberServiceUsesBoundedStableCursorPages(t *testing.T) {
 	}
 	if store.listedCursor == nil || store.listedCursor.ID != store.members[0].UserID {
 		t.Fatalf("next-page cursor was not decoded: %#v", store.listedCursor)
+	}
+}
+
+func TestAdminCompanyDirectoryUsesBoundedSearchableCursorPages(t *testing.T) {
+	t.Parallel()
+
+	store := &fakeMemberStore{
+		adminCompanies: []AdminCompany{
+			{CompanyID: uuid.NewString(), Name: "Sweet Life Water", CreatedAt: time.Date(2026, 3, 10, 12, 0, 0, 0, time.UTC)},
+			{CompanyID: uuid.NewString(), Name: "Sweet Life Cargo", CreatedAt: time.Date(2026, 3, 9, 12, 0, 0, 0, time.UTC)},
+		},
+	}
+	service, err := NewMemberService(store)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	page, err := service.ListAdminCompanies(context.Background(), AdminCompanyQuery{
+		Page: httpapi.PageQuery{Limit: 1}, Search: "  Sweet Life  ",
+	})
+	if err != nil {
+		t.Fatalf("list platform companies: %v", err)
+	}
+	if len(page.Items) != 1 || page.Page.NextCursor == nil || store.listedCompanyLimit != 2 {
+		t.Fatalf("unexpected first company page: page=%#v limit=%d", page, store.listedCompanyLimit)
+	}
+	if store.listedCompanySearch != "Sweet Life" {
+		t.Fatalf("company search was not normalized: %q", store.listedCompanySearch)
+	}
+
+	_, err = service.ListAdminCompanies(context.Background(), AdminCompanyQuery{
+		Page: httpapi.PageQuery{Limit: 1, Cursor: *page.Page.NextCursor}, Search: "Sweet Life",
+	})
+	if err != nil {
+		t.Fatalf("list next company page: %v", err)
+	}
+	if store.listedCompanyCursor == nil || store.listedCompanyCursor.ID != store.adminCompanies[0].CompanyID {
+		t.Fatalf("next-page company cursor was not decoded: %#v", store.listedCompanyCursor)
+	}
+	_, err = service.ListAdminCompanies(context.Background(), AdminCompanyQuery{
+		Page: httpapi.PageQuery{Limit: 1, Cursor: *page.Page.NextCursor}, Search: "Water",
+	})
+	if !errors.Is(err, ErrInvalidMemberRequest) {
+		t.Fatalf("expected cursor bound to search filter, got %v", err)
 	}
 }
 
@@ -183,6 +273,114 @@ func TestMemberServiceValidatesRoleUpdatesBeforeStore(t *testing.T) {
 	}
 }
 
+func TestMemberServiceHashesPasswordAndNormalizesCreatedMember(t *testing.T) {
+	t.Parallel()
+
+	store := &fakeMemberStore{member: CompanyMember{UserID: uuid.NewString()}}
+	service, err := NewMemberService(store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	member, err := service.CreateMember(
+		context.Background(), uuid.NewString(), uuid.NewString(),
+		MemberCreate{
+			FullName: "  Jane Doe  ", Email: " JANE@EXAMPLE.TEST ", Role: "agent",
+			Password: "a secure team member passphrase", PasswordChangeRequired: true,
+		},
+	)
+	if err != nil {
+		t.Fatalf("create member: %v", err)
+	}
+	if store.create.FullName != "Jane Doe" || store.create.Email != "jane@example.test" ||
+		store.create.Role != "agent" || !store.create.PasswordChangeRequired ||
+		store.create.Password == "a secure team member passphrase" || member.UserID == "" {
+		t.Fatalf("normalized create input = %#v; response = %#v", store.create, member)
+	}
+	valid, err := auth.VerifyPassword("a secure team member passphrase", store.create.Password)
+	if err != nil || !valid {
+		t.Fatalf("stored password hash did not verify: valid=%t err=%v", valid, err)
+	}
+}
+
+func TestMemberServiceRejectsInvalidCreateWithoutCallingStore(t *testing.T) {
+	t.Parallel()
+
+	store := &fakeMemberStore{}
+	service, err := NewMemberService(store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name  string
+		input MemberCreate
+	}{
+		{
+			name: "invalid role",
+			input: MemberCreate{
+				FullName: "Jane Doe", Email: "jane@example.test", Role: "super_admin",
+				Password: "a secure team member passphrase",
+			},
+		},
+		{
+			name: "short password",
+			input: MemberCreate{
+				FullName: "Jane Doe", Email: "jane@example.test", Role: "agent",
+				Password: "short",
+			},
+		},
+		{
+			name: "malformed email",
+			input: MemberCreate{
+				FullName: "Jane Doe", Email: "invalid", Role: "agent",
+				Password: "a secure team member passphrase",
+			},
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			_, err := service.CreateMember(
+				context.Background(), uuid.NewString(), uuid.NewString(), test.input,
+			)
+			if !errors.Is(err, ErrInvalidMemberRequest) {
+				t.Fatalf("invalid create error = %v", err)
+			}
+		})
+	}
+	if store.createCalls != 0 {
+		t.Fatal("invalid member data reached the store")
+	}
+}
+
+func TestMemberServiceHashesPasswordResetBeforeStore(t *testing.T) {
+	t.Parallel()
+
+	store := &fakeMemberStore{}
+	service, err := NewMemberService(store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	actorID, userID := uuid.NewString(), uuid.NewString()
+	if err := service.SetMemberPassword(
+		context.Background(), actorID, uuid.NewString(), userID,
+		"another secure member passphrase", true,
+	); err != nil {
+		t.Fatalf("set member password: %v", err)
+	}
+	if store.password == "another secure member passphrase" || !store.passwordRequireChange {
+		t.Fatalf("password reset was not safely prepared: %#v", store)
+	}
+	valid, err := auth.VerifyPassword("another secure member passphrase", store.password)
+	if err != nil || !valid {
+		t.Fatalf("stored reset hash did not verify: valid=%t err=%v", valid, err)
+	}
+	if err := service.SetMemberPassword(
+		context.Background(), actorID, uuid.NewString(), actorID,
+		"another secure member passphrase", true,
+	); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("owner self-reset error = %v", err)
+	}
+}
+
 func TestCompanyRoutesUseProblemDetailsForUnsupportedMethodsAndUnknownPaths(t *testing.T) {
 	t.Parallel()
 
@@ -215,7 +413,7 @@ func TestCompanyRoutesUseProblemDetailsForUnsupportedMethodsAndUnknownPaths(t *t
 		status int
 		allow  string
 	}{
-		{method: http.MethodPost, path: "/api/v1/companies/" + uuid.NewString() + "/members", status: http.StatusMethodNotAllowed, allow: http.MethodGet},
+		{method: http.MethodPatch, path: "/api/v1/companies/" + uuid.NewString() + "/members", status: http.StatusMethodNotAllowed, allow: "GET, POST"},
 		{method: http.MethodGet, path: "/api/v1/companies/unmatched", status: http.StatusNotFound},
 	} {
 		response := httptest.NewRecorder()
@@ -232,5 +430,45 @@ func TestCompanyRoutesUseProblemDetailsForUnsupportedMethodsAndUnknownPaths(t *t
 		if err := json.Unmarshal(response.Body.Bytes(), &problem); err != nil {
 			t.Fatalf("route %s %s returned invalid problem JSON: %v", test.method, test.path, err)
 		}
+	}
+}
+
+func TestCompanyAPIBlocksMembersWhoMustChangePassword(t *testing.T) {
+	t.Parallel()
+
+	accessToken, _, err := auth.NewOpaqueToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessions, err := NewSessionManager(&fakeSessionStore{
+		session: Session{
+			UserID: "user-1", PasswordChangeRequired: true,
+			Memberships: []Membership{{CompanyID: uuid.NewString(), Role: "agent"}},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	authService, err := NewAuthService(
+		&fakeAuthenticatorStore{}, sessions, nil, make([]byte, 32),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler, err := NewHTTPHandler(authService, sessions, "https://sweetlife.example")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	response := httptest.NewRecorder()
+	request := httptest.NewRequest(http.MethodGet, "/api/v1/companies/"+uuid.NewString()+"/customers", nil)
+	request.AddCookie(&http.Cookie{Name: accessCookieName, Value: accessToken})
+	handler.Authenticate(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	})).ServeHTTP(response, request)
+
+	if response.Code != http.StatusForbidden ||
+		!strings.Contains(response.Body.String(), "Change your password") {
+		t.Fatalf("forced password change response = %d / %s", response.Code, response.Body.String())
 	}
 }

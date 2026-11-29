@@ -269,6 +269,46 @@ func TestProductHandlersTakePrecedenceOverCompanyFallback(t *testing.T) {
 	}
 }
 
+func TestContactHandlersTakePrecedenceOverCompanyFallback(t *testing.T) {
+	t.Parallel()
+
+	companyHandler := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "company fallback", http.StatusNotFound)
+	})
+	contactHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/companies/test/customers" &&
+			r.URL.Path != "/api/v1/companies/test/customers/contact-id" &&
+			r.URL.Path != "/api/v1/companies/test/suppliers" &&
+			r.URL.Path != "/api/v1/companies/test/suppliers/contact-id" {
+			t.Errorf("contact handler path = %q", r.URL.Path)
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	site := website.NewWithFS(fstest.MapFS{
+		"pages/index.html": &fstest.MapFile{Data: []byte("<html>Sweet Life</html>")},
+	})
+	for _, test := range []struct {
+		method string
+		path   string
+	}{
+		{http.MethodGet, "/api/v1/companies/test/customers"},
+		{http.MethodPost, "/api/v1/companies/test/customers"},
+		{http.MethodPut, "/api/v1/companies/test/customers/contact-id"},
+		{http.MethodGet, "/api/v1/companies/test/suppliers"},
+		{http.MethodPost, "/api/v1/companies/test/suppliers"},
+		{http.MethodPut, "/api/v1/companies/test/suppliers/contact-id"},
+	} {
+		response := httptest.NewRecorder()
+		NewServer(nil, site, APIHandlers{
+			Companies: companyHandler,
+			Contacts:  contactHandler,
+		}).ServeHTTP(response, httptest.NewRequest(test.method, test.path, nil))
+		if response.Code != http.StatusNoContent {
+			t.Fatalf("contact route %s %s status = %d", test.method, test.path, response.Code)
+		}
+	}
+}
+
 func TestInventoryHandlersTakePrecedenceOverCompanyFallback(t *testing.T) {
 	t.Parallel()
 
