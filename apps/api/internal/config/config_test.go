@@ -87,6 +87,7 @@ func TestLoadReadsEKDSendSettings(t *testing.T) {
 	t.Setenv("EKDSEND_API_KEY", " test-key ")
 	t.Setenv("EKDSEND_API_URL", " https://mail.example.test/api/v1 ")
 	t.Setenv("EKDSEND_FROM", " Sweet Life <mail@example.test> ")
+	t.Setenv("EMAIL_FROM", "Legacy <legacy@example.test>")
 
 	cfg, err := Load()
 	if err != nil {
@@ -96,6 +97,23 @@ func TestLoadReadsEKDSendSettings(t *testing.T) {
 		cfg.EKDSendAPIURL != "https://mail.example.test/api/v1" ||
 		cfg.EKDSendFrom != "Sweet Life <mail@example.test>" {
 		t.Fatal("EKDSend configuration was not loaded and trimmed")
+	}
+}
+
+func TestLoadReadsLegacyEmailFromSetting(t *testing.T) {
+	clearOptionalAuthConfig(t)
+	t.Setenv("API_ADDR", "")
+	t.Setenv("PORT", "")
+	t.Setenv("API_PORT", "")
+	t.Setenv("EKDSEND_FROM", "")
+	t.Setenv("EMAIL_FROM", " Sweet Life <mail@example.test> ")
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("load config: %v", err)
+	}
+	if cfg.EKDSendFrom != "Sweet Life <mail@example.test>" {
+		t.Fatalf("unexpected email sender: %q", cfg.EKDSendFrom)
 	}
 }
 

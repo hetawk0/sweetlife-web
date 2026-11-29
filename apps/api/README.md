@@ -24,7 +24,7 @@ Authentication and company-management routes are not exposed yet. Argon2id passw
 
 ## Transactional email
 
-The internal EKDSend client follows the Group's existing `/api/v1/send` integrations. It sends from the Go server only, uses the `EKDSEND_API_KEY` secret, and never logs provider response bodies or credentials. Set `EKDSEND_FROM` to a verified Sweet Life sender address; `EKDSEND_API_URL` defaults to `https://es.ekddigital.com/api/v1`. Email workflows are not active until their authentication routes are implemented and the service is configured.
+The internal EKDSend client follows the Group's existing `/api/v1/send` integrations. It sends from the Go server only, uses the `EKDSEND_API_KEY` secret, and never logs provider response bodies or credentials. Set `EKDSEND_FROM` to a verified Sweet Life sender address; `EMAIL_FROM` is accepted as a compatibility fallback. `EKDSEND_API_URL` defaults to `https://es.ekddigital.com/api/v1`. Email workflows are not active until their authentication routes are implemented and the service is configured.
 
 Build the frontend and Go server together from the repository root with `npm run build`. The static assets are emitted under `internal/website/public/` and embedded in `bin/sweetlife`. Start the service with `npm run dev:api` during local development or `./bin/sweetlife` after a production build.
 

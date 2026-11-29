@@ -94,7 +94,7 @@ func Load() (Config, error) {
 		AppBaseURL:              appBaseURL,
 		EKDSendAPIKey:           strings.TrimSpace(os.Getenv("EKDSEND_API_KEY")),
 		EKDSendAPIURL:           strings.TrimSpace(os.Getenv("EKDSEND_API_URL")),
-		EKDSendFrom:             strings.TrimSpace(os.Getenv("EKDSEND_FROM")),
+		EKDSendFrom:             configuredValue("EKDSEND_FROM", "EMAIL_FROM"),
 		GoogleOAuthClientID:     googleClientID,
 		GoogleOAuthClientSecret: googleClientSecret,
 		GoogleOAuthRedirectURL:  googleRedirectURL,
