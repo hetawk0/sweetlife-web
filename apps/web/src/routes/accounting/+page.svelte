@@ -2,10 +2,12 @@
 	import { onMount } from 'svelte';
 	import AccountEditor from '../../lib/components/accounting/AccountEditor.svelte';
 	import AccountDirectory from '../../lib/components/accounting/AccountDirectory.svelte';
+	import AccountDetails from '../../lib/components/accounting/AccountDetails.svelte';
 	import {
 		accountQueryParams,
 		downloadCompanyAccountExport,
 		isAccountPage,
+		updateCompanyAccountStatuses,
 		type Account,
 		type AccountExportFormat,
 		type AccountFilters
@@ -55,6 +57,7 @@
 	let currency = $state('USD');
 	let accounts = $state<Account[]>([]);
 	let visibleAccounts = $state<Account[]>([]);
+	let totalAccountCount = $state(0);
 	let nextAccountCursor = $state<string | null>(null);
 	let accountSearch = $state('');
 	let accountTypeFilter = $state<Account['type'] | ''>('');
@@ -67,6 +70,11 @@
 	let accountPage = $state(1);
 	let exportingAccounts = $state<AccountExportFormat | ''>('');
 	let editingAccount = $state<Account | null | undefined>(undefined);
+	let viewingAccount = $state<Account | null>(null);
+	let selectedAccountIds = $state<string[]>([]);
+	let bulkUpdatingAccounts = $state(false);
+	let bulkPendingPayload = '';
+	let bulkPendingIdempotencyKey = '';
 	let journalEntries = $state<JournalEntry[]>([]);
 	let nextJournalCursor = $state<string | null>(null);
 	let loading = $state(true);
@@ -146,6 +154,7 @@
 			}
 			accounts = accountResult.items;
 			visibleAccounts = accountResult.items;
+			totalAccountCount = accountResult.totalCount;
 			nextAccountCursor = accountResult.page.nextCursor;
 			currency = accountResult.baseCurrency;
 			journalEntries = journalResult.items;
@@ -162,6 +171,55 @@
 		} finally {
 			loading = false;
 		}
+	}
+
+	async function bulkUpdateAccountStatuses(
+		selected: Account[],
+		isActive: boolean
+	): Promise<string[]> {
+		if (!companyId || selected.length === 0 || bulkUpdatingAccounts) {
+			return selected.map((account) => account.id);
+		}
+		const accountIds = selected.map((account) => account.id).sort();
+		const payload = JSON.stringify({ accountIds, isActive });
+		if (payload !== bulkPendingPayload) {
+			bulkPendingPayload = payload;
+			bulkPendingIdempotencyKey = crypto.randomUUID();
+		}
+		bulkUpdatingAccounts = true;
+		error = '';
+		notice = '';
+		try {
+			const updated = await updateCompanyAccountStatuses(
+				companyId,
+				accountIds,
+				isActive,
+				bulkPendingIdempotencyKey
+			);
+			bulkPendingPayload = '';
+			bulkPendingIdempotencyKey = '';
+			const updatedById = new Map(updated.map((account) => [account.id, account]));
+			accounts = [...accounts.filter((account) => !updatedById.has(account.id)), ...updated.filter((account) => account.isActive)]
+				.sort((left, right) => left.code.localeCompare(right.code));
+			if (!(await refreshAccountDirectory(appliedAccountFilters()))) {
+				error = 'The status update succeeded, but the account directory could not be refreshed. Reload to confirm the results.';
+				return selected.map((account) => account.id);
+			}
+			notice = `${updated.length} account${updated.length === 1 ? '' : 's'} ${isActive ? 'reactivated' : 'deactivated'}.`;
+			return [];
+		} catch (cause) {
+			error = cause instanceof Error
+				? cause.message
+				: 'The selected accounts could not be updated. Retry without changing the selection.';
+			return selected.map((account) => account.id);
+		} finally {
+			bulkUpdatingAccounts = false;
+		}
+	}
+
+	function editAccountFromDetails(account: Account) {
+		viewingAccount = null;
+		editingAccount = account;
 	}
 
 	async function loadMoreAccounts(): Promise<boolean> {
@@ -182,6 +240,7 @@
 				return false;
 			}
 			visibleAccounts = [...visibleAccounts, ...result.items];
+			totalAccountCount = result.totalCount;
 			if (isDefaultActiveFilter(appliedAccountFilters())) {
 				accounts = [...accounts, ...result.items];
 			}
@@ -198,6 +257,16 @@
 	async function applyAccountFilters(event: SubmitEvent) {
 		event.preventDefault();
 		await refreshAccountDirectory(draftAccountFilters(), true);
+	}
+
+	async function changeAccountPageSize(size: number) {
+		if (![30, 50, 100, 200].includes(size)) return;
+		accountPageSize = size;
+		const refreshed = await refreshAccountDirectory(
+			{ ...appliedAccountFilters(), limit: size },
+			true
+		);
+		if (!refreshed) accountPageSize = appliedAccountPageSize;
 	}
 
 	async function refreshAccountDirectory(
@@ -221,6 +290,7 @@
 				return false;
 			}
 			visibleAccounts = result.items;
+			totalAccountCount = result.totalCount;
 			nextAccountCursor = result.page.nextCursor;
 			accountPage = 1;
 			if (applyFilters) {
@@ -254,6 +324,8 @@
 			);
 		}
 		editingAccount = undefined;
+		viewingAccount = null;
+		selectedAccountIds = [];
 		notice = created ? 'Account created. The directory has been refreshed.' : 'Account updated.';
 		error = '';
 	}
@@ -681,21 +753,26 @@
 					page={accountPage}
 					pageSize={accountPageSize}
 					appliedPageSize={appliedAccountPageSize}
-					loadedCount={visibleAccounts.length}
+					totalCount={totalAccountCount}
 					hasMore={nextAccountCursor !== null}
 					search={accountSearch}
 					typeFilter={accountTypeFilter}
 					statusFilter={accountStatusFilter}
+					selectedIds={selectedAccountIds}
+					bulkUpdating={bulkUpdatingAccounts}
 					filtersChanged={accountFiltersChanged}
 					filtering={filteringAccounts}
 					loadingNext={loadingMoreAccounts}
 					exporting={exportingAccounts}
 					onCreate={() => (editingAccount = null)}
+					onView={(account) => (viewingAccount = account)}
 					onEdit={(account) => (editingAccount = account)}
+					onSelectionChange={(ids) => (selectedAccountIds = ids)}
+					onBulkStatusChange={bulkUpdateAccountStatuses}
 					onSearchChange={(value) => (accountSearch = value)}
 					onTypeChange={(value) => (accountTypeFilter = value)}
 					onStatusChange={(value) => (accountStatusFilter = value)}
-					onPageSizeChange={(value) => (accountPageSize = value)}
+					onPageSizeChange={(value) => void changeAccountPageSize(value)}
 					onApplyFilters={applyAccountFilters}
 					onExport={(format, reason) => void exportAccountDirectory(format, reason)}
 					onNextPage={() => void showNextAccountPage()}
@@ -707,6 +784,13 @@
 						account={editingAccount}
 						onClose={() => (editingAccount = undefined)}
 						onSaved={accountSaved}
+					/>
+				{/if}
+				{#if viewingAccount}
+					<AccountDetails
+						account={viewingAccount}
+						onClose={() => (viewingAccount = null)}
+						onEdit={editAccountFromDetails}
 					/>
 				{/if}
 			</div>

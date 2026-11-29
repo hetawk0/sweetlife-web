@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/hetawk0/sweetlife-web/apps/api/internal/httpapi"
 	"github.com/hetawk0/sweetlife-web/db"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -331,6 +332,99 @@ func TestPostgresAccountWritesAreIdempotentAuditedAndSafe(t *testing.T) {
 	}
 	if auditedMutations < 4 {
 		t.Fatalf("account audit events = %d, want at least 4", auditedMutations)
+	}
+
+	bulkParentCode := "B" + strings.ToUpper(strings.ReplaceAll(uuid.NewString(), "-", "")[:10])
+	bulkParent, err := service.CreateAccount(
+		ctx, companyID, actorID, "bulk-parent-"+uuid.NewString(), "",
+		AccountCreateInput{
+			Code: bulkParentCode, Name: "Bulk status parent",
+			Type: "asset", NormalBalance: "debit",
+		},
+	)
+	if err != nil {
+		t.Fatalf("create bulk status parent: %v", err)
+	}
+	bulkChildCode := "D" + strings.ToUpper(strings.ReplaceAll(uuid.NewString(), "-", "")[:10])
+	bulkChild, err := service.CreateAccount(
+		ctx, companyID, actorID, "bulk-child-"+uuid.NewString(), "",
+		AccountCreateInput{
+			Code: bulkChildCode, Name: "Bulk status child", Type: "asset",
+			NormalBalance: "debit", ParentAccountID: bulkParent.ID,
+		},
+	)
+	if err != nil {
+		t.Fatalf("create bulk status child: %v", err)
+	}
+	accountPage, err := service.ListAccounts(ctx, companyID, AccountQuery{
+		Page: httpapi.PageQuery{Limit: 30}, Search: bulkChildCode, Status: "all",
+	})
+	if err != nil {
+		t.Fatalf("list account with parent details: %v", err)
+	}
+	if accountPage.TotalCount != 1 || len(accountPage.Items) != 1 ||
+		accountPage.Items[0].ParentAccountCode != bulkParentCode ||
+		accountPage.Items[0].ParentAccountName != "Bulk status parent" {
+		t.Fatalf("account detail page = %#v", accountPage)
+	}
+	if _, err := service.UpdateAccountStatuses(
+		ctx, companyID, actorID, "bulk-parent-only-"+uuid.NewString(), "",
+		AccountBulkStatusInput{
+			AccountIDs: []string{bulkParent.ID}, IsActive: accountActive(false),
+		},
+	); !errors.Is(err, ErrAccountHasChildren) {
+		t.Fatalf("deactivate parent without selected child error = %v", err)
+	}
+
+	deactivateKey := "bulk-deactivate-" + uuid.NewString()
+	deactivated, err := service.UpdateAccountStatuses(
+		ctx, companyID, actorID, deactivateKey, "",
+		AccountBulkStatusInput{
+			AccountIDs: []string{bulkChild.ID, bulkParent.ID}, IsActive: accountActive(false),
+		},
+	)
+	if err != nil || len(deactivated) != 2 {
+		t.Fatalf("bulk deactivate selected hierarchy = %#v, error %v", deactivated, err)
+	}
+	inactivePage, err := service.ListAccounts(ctx, companyID, AccountQuery{
+		Page: httpapi.PageQuery{Limit: 30}, Search: bulkParentCode, Status: "inactive",
+	})
+	if err != nil || inactivePage.TotalCount != 1 || len(inactivePage.Items) != 1 {
+		t.Fatalf("filtered inactive accounts = %#v, error %v", inactivePage, err)
+	}
+	bulkRetry, err := service.UpdateAccountStatuses(
+		ctx, companyID, actorID, deactivateKey, "",
+		AccountBulkStatusInput{
+			AccountIDs: []string{bulkParent.ID, bulkChild.ID}, IsActive: accountActive(false),
+		},
+	)
+	if err != nil || len(bulkRetry) != 2 {
+		t.Fatalf("idempotent bulk status retry = %#v, error %v", bulkRetry, err)
+	}
+	if _, err := service.UpdateAccountStatuses(
+		ctx, companyID, actorID, deactivateKey, "",
+		AccountBulkStatusInput{
+			AccountIDs: []string{bulkParent.ID, bulkChild.ID}, IsActive: accountActive(true),
+		},
+	); !errors.Is(err, ErrIdempotencyConflict) {
+		t.Fatalf("bulk status key reuse error = %v", err)
+	}
+	if _, err := service.UpdateAccountStatuses(
+		ctx, companyID, actorID, "bulk-child-only-"+uuid.NewString(), "",
+		AccountBulkStatusInput{
+			AccountIDs: []string{bulkChild.ID}, IsActive: accountActive(true),
+		},
+	); !errors.Is(err, ErrInvalidRequest) {
+		t.Fatalf("reactivate child without inactive parent error = %v", err)
+	}
+	reactivated, err := service.UpdateAccountStatuses(
+		ctx, companyID, actorID, "bulk-reactivate-"+uuid.NewString(), "",
+		AccountBulkStatusInput{
+			AccountIDs: []string{bulkParent.ID, bulkChild.ID}, IsActive: accountActive(true),
+		},
+	)
+	if err != nil || len(reactivated) != 2 || !reactivated[0].IsActive || !reactivated[1].IsActive {
+		t.Fatalf("bulk reactivate hierarchy = %#v, error %v", reactivated, err)
 	}
 }
 

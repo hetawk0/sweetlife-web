@@ -337,12 +337,20 @@ func loadAccount(ctx context.Context, queryer accountRowQuerier, companyID, acco
 	var account Account
 	if err := queryer.QueryRow(ctx, `
 		SELECT id::text, code, name, account_type::text, normal_balance,
-		       COALESCE(parent_account_id::text, ''), is_system, is_active
+		       COALESCE(parent_account_id::text, ''),
+		       COALESCE((SELECT parent.code FROM accounts parent
+		                 WHERE parent.company_id = accounts.company_id
+		                   AND parent.id = accounts.parent_account_id), ''),
+		       COALESCE((SELECT parent.name FROM accounts parent
+		                 WHERE parent.company_id = accounts.company_id
+		                   AND parent.id = accounts.parent_account_id), ''),
+		       is_system, is_active
 		FROM accounts
 		WHERE company_id = $1 AND id = $2
 	`, companyID, accountID).Scan(
 		&account.ID, &account.Code, &account.Name, &account.Type, &account.NormalBalance,
-		&account.ParentAccountID, &account.IsSystem, &account.IsActive,
+		&account.ParentAccountID, &account.ParentAccountCode, &account.ParentAccountName,
+		&account.IsSystem, &account.IsActive,
 	); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return Account{}, ErrNotFound
@@ -360,13 +368,21 @@ func loadAccountForUpdate(
 	var account Account
 	if err := tx.QueryRow(ctx, `
 		SELECT id::text, code, name, account_type::text, normal_balance,
-		       COALESCE(parent_account_id::text, ''), is_system, is_active
+		       COALESCE(parent_account_id::text, ''),
+		       COALESCE((SELECT parent.code FROM accounts parent
+		                 WHERE parent.company_id = accounts.company_id
+		                   AND parent.id = accounts.parent_account_id), ''),
+		       COALESCE((SELECT parent.name FROM accounts parent
+		                 WHERE parent.company_id = accounts.company_id
+		                   AND parent.id = accounts.parent_account_id), ''),
+		       is_system, is_active
 		FROM accounts
 		WHERE company_id = $1 AND id = $2
 		FOR UPDATE
 	`, companyID, accountID).Scan(
 		&account.ID, &account.Code, &account.Name, &account.Type, &account.NormalBalance,
-		&account.ParentAccountID, &account.IsSystem, &account.IsActive,
+		&account.ParentAccountID, &account.ParentAccountCode, &account.ParentAccountName,
+		&account.IsSystem, &account.IsActive,
 	); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return Account{}, ErrNotFound

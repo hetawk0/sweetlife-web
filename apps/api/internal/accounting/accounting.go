@@ -39,20 +39,23 @@ var (
 )
 
 type Account struct {
-	ID              string `json:"id"`
-	Code            string `json:"code"`
-	Name            string `json:"name"`
-	Type            string `json:"type"`
-	NormalBalance   string `json:"normalBalance"`
-	ParentAccountID string `json:"parentAccountId,omitempty"`
-	IsSystem        bool   `json:"isSystem"`
-	IsActive        bool   `json:"isActive"`
+	ID                string `json:"id"`
+	Code              string `json:"code"`
+	Name              string `json:"name"`
+	Type              string `json:"type"`
+	NormalBalance     string `json:"normalBalance"`
+	ParentAccountID   string `json:"parentAccountId,omitempty"`
+	ParentAccountCode string `json:"parentAccountCode,omitempty"`
+	ParentAccountName string `json:"parentAccountName,omitempty"`
+	IsSystem          bool   `json:"isSystem"`
+	IsActive          bool   `json:"isActive"`
 }
 
 type AccountPage struct {
 	Items        []Account        `json:"items"`
 	Page         httpapi.PageInfo `json:"page"`
 	BaseCurrency string           `json:"baseCurrency"`
+	TotalCount   int              `json:"totalCount"`
 }
 
 type AccountCursor struct {
@@ -81,6 +84,11 @@ type AccountCreateInput struct {
 type AccountUpdateInput struct {
 	AccountCreateInput
 	IsActive *bool `json:"isActive"`
+}
+
+type AccountBulkStatusInput struct {
+	AccountIDs []string `json:"accountIds"`
+	IsActive   *bool    `json:"isActive"`
 }
 
 type AccountWrite struct {
@@ -158,9 +166,11 @@ type JournalEntry struct {
 
 type Store interface {
 	GetBaseCurrency(context.Context, string) (string, error)
+	CountAccounts(context.Context, string, string, string, string) (int, error)
 	ListAccounts(context.Context, string, *AccountCursor, string, string, string, int) ([]Account, error)
 	CreateAccount(context.Context, string, string, string, string, string, AccountWrite) (Account, error)
 	UpdateAccount(context.Context, string, string, string, string, string, string, AccountWrite) (Account, error)
+	UpdateAccountStatuses(context.Context, string, string, string, string, string, []string, bool) ([]Account, error)
 	RecordAccountExport(context.Context, string, string, AccountExportAudit) error
 	ListJournalEntries(context.Context, string, *JournalCursor, int) ([]JournalEntry, error)
 	CreateJournal(
@@ -204,6 +214,12 @@ func (service *Service) ListAccounts(
 	if err != nil {
 		return AccountPage{}, err
 	}
+	totalCount, err := service.store.CountAccounts(
+		ctx, companyID, search, accountType, status,
+	)
+	if err != nil {
+		return AccountPage{}, err
+	}
 	accounts, err := service.store.ListAccounts(
 		ctx, companyID, cursor, search, accountType, status, query.Page.Limit+1,
 	)
@@ -228,6 +244,7 @@ func (service *Service) ListAccounts(
 		Items:        pageItems,
 		Page:         httpapi.PageInfo{Limit: query.Page.Limit, NextCursor: nextCursor},
 		BaseCurrency: baseCurrency,
+		TotalCount:   totalCount,
 	}, nil
 }
 

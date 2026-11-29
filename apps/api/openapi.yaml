@@ -817,6 +817,32 @@ paths:
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
         "413": { $ref: "#/components/responses/Problem" }
+  /api/v1/companies/{companyID}/accounts/bulk-status:
+    post:
+      operationId: updateCompanyAccountStatuses
+      summary: Activate or deactivate selected company accounts
+      description: Applies one status to 1–200 selected accounts in a single transaction. Deactivation is blocked when an active descendant is not selected; reactivation requires active parents or parents in the same selection. Each changed account is audited, and retries use the idempotency key.
+      tags: [Accounting]
+      security: [{ accessCookie: [] }]
+      parameters:
+        - $ref: "#/components/parameters/CompanyID"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AccountBulkStatusInput" }
+      responses:
+        "200":
+          description: The selected accounts after the atomic status update.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AccountBulkStatusResult" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
   /api/v1/companies/{companyID}/accounts/{accountID}:
     put:
       operationId: updateCompanyAccount
@@ -1286,6 +1312,8 @@ components:
         type: { type: string, enum: [asset, liability, equity, income, expense] }
         normalBalance: { type: string, enum: [debit, credit] }
         parentAccountId: { type: string, format: uuid }
+        parentAccountCode: { type: string }
+        parentAccountName: { type: string }
         isSystem: { type: boolean }
         isActive: { type: boolean }
     AccountCreateInput:
@@ -1306,13 +1334,34 @@ components:
             isActive: { type: boolean }
     AccountPage:
       type: object
-      required: [items, page, baseCurrency]
+      required: [items, page, baseCurrency, totalCount]
       properties:
         items:
           type: array
           items: { $ref: "#/components/schemas/Account" }
         page: { $ref: "#/components/schemas/PageInfo" }
         baseCurrency: { type: string, enum: [USD, LRD] }
+        totalCount: { type: integer, minimum: 0 }
+    AccountBulkStatusInput:
+      type: object
+      additionalProperties: false
+      required: [accountIds, isActive]
+      properties:
+        accountIds:
+          type: array
+          uniqueItems: true
+          minItems: 1
+          maxItems: 200
+          items: { type: string, format: uuid }
+        isActive: { type: boolean }
+    AccountBulkStatusResult:
+      type: object
+      required: [items, count]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/Account" }
+        count: { type: integer, minimum: 1, maximum: 200 }
     JournalLineInput:
       type: object
       additionalProperties: false

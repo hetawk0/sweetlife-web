@@ -39,6 +39,26 @@ func (repo *Repository) GetBaseCurrency(ctx context.Context, companyID string) (
 	return currency, nil
 }
 
+func (repo *Repository) CountAccounts(
+	ctx context.Context,
+	companyID, search, accountType, status string,
+) (int, error) {
+	search = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(search)
+	var count int
+	if err := repo.pool.QueryRow(ctx, `
+		SELECT count(*)
+		FROM accounts
+		WHERE company_id = $1
+		  AND ($2::text = '' OR code ILIKE '%' || $2 || '%' ESCAPE '\'
+		       OR name ILIKE '%' || $2 || '%' ESCAPE '\')
+		  AND ($3::text = '' OR account_type::text = $3)
+		  AND ($4::text = 'all' OR is_active = ($4::text = 'active'))
+	`, companyID, search, accountType, status).Scan(&count); err != nil {
+		return 0, fmt.Errorf("count accounting accounts: %w", err)
+	}
+	return count, nil
+}
+
 func (repo *Repository) ListAccounts(
 	ctx context.Context,
 	companyID string,
@@ -54,16 +74,21 @@ func (repo *Repository) ListAccounts(
 	}
 	search = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(search)
 	rows, err := repo.pool.Query(ctx, `
-		SELECT id::text, code, name, account_type::text, normal_balance,
-		       COALESCE(parent_account_id::text, ''), is_system, is_active
-		FROM accounts
-		WHERE company_id = $1
-		  AND ($2::text = '' OR code ILIKE '%' || $2 || '%' ESCAPE '\'
-		       OR name ILIKE '%' || $2 || '%' ESCAPE '\')
-		  AND ($3::text = '' OR account_type::text = $3)
-		  AND ($4::text = 'all' OR is_active = ($4::text = 'active'))
-		  AND ($5::text IS NULL OR (code, id::text) > ($5, $6))
-		ORDER BY code, id
+		SELECT account.id::text, account.code, account.name, account.account_type::text,
+		       account.normal_balance, COALESCE(account.parent_account_id::text, ''),
+		       COALESCE(parent.code, ''), COALESCE(parent.name, ''),
+		       account.is_system, account.is_active
+		FROM accounts account
+		LEFT JOIN accounts parent
+		  ON parent.company_id = account.company_id
+		 AND parent.id = account.parent_account_id
+		WHERE account.company_id = $1
+		  AND ($2::text = '' OR account.code ILIKE '%' || $2 || '%' ESCAPE '\'
+		       OR account.name ILIKE '%' || $2 || '%' ESCAPE '\')
+		  AND ($3::text = '' OR account.account_type::text = $3)
+		  AND ($4::text = 'all' OR account.is_active = ($4::text = 'active'))
+		  AND ($5::text IS NULL OR (account.code, account.id::text) > ($5, $6))
+		ORDER BY account.code, account.id
 		LIMIT $7
 	`, companyID, search, accountType, status, cursorCode, cursorID, limit)
 	if err != nil {
@@ -76,7 +101,8 @@ func (repo *Repository) ListAccounts(
 		var account Account
 		if err := rows.Scan(
 			&account.ID, &account.Code, &account.Name, &account.Type, &account.NormalBalance,
-			&account.ParentAccountID, &account.IsSystem, &account.IsActive,
+			&account.ParentAccountID, &account.ParentAccountCode, &account.ParentAccountName,
+			&account.IsSystem, &account.IsActive,
 		); err != nil {
 			return nil, fmt.Errorf("scan accounting account: %w", err)
 		}

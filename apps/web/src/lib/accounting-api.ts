@@ -16,6 +16,11 @@ export interface AccountUpdateInput extends AccountInput {
 	isActive: boolean;
 }
 
+export interface AccountBulkStatusResult {
+	items: Account[];
+	count: number;
+}
+
 export interface Account {
 	id: string;
 	code: string;
@@ -23,6 +28,8 @@ export interface Account {
 	type: AccountType;
 	normalBalance: 'debit' | 'credit';
 	parentAccountId?: string;
+	parentAccountCode?: string;
+	parentAccountName?: string;
 	isSystem: boolean;
 	isActive: boolean;
 }
@@ -38,6 +45,7 @@ export interface AccountPage {
 	items: Account[];
 	page: { limit: number; nextCursor: string | null };
 	baseCurrency: string;
+	totalCount: number;
 }
 
 export const accountTypes: AccountType[] = ['asset', 'liability', 'equity', 'income', 'expense'];
@@ -104,6 +112,38 @@ export async function updateCompanyAccount(
 	);
 }
 
+export async function updateCompanyAccountStatuses(
+	companyId: string,
+	accountIds: string[],
+	isActive: boolean,
+	idempotencyKey: string
+): Promise<Account[]> {
+	const response = await companyFetch(
+		`/companies/${encodeURIComponent(companyId)}/accounts/bulk-status`,
+		{
+			method: 'POST',
+			headers: { 'Idempotency-Key': idempotencyKey },
+			body: JSON.stringify({ accountIds, isActive })
+		}
+	);
+	if (!response.ok) throw new Error(await problemDetail(response));
+	const result: unknown = await response.json();
+	if (
+		typeof result !== 'object' ||
+		result === null ||
+		!('items' in result) ||
+		!Array.isArray(result.items) ||
+		!result.items.every(isAccount) ||
+		!('count' in result) ||
+		typeof result.count !== 'number' ||
+		!Number.isSafeInteger(result.count) ||
+		result.count !== accountIds.length
+	) {
+		throw new Error('The account status update result could not be read.');
+	}
+	return result.items;
+}
+
 export function isAccountPage(value: unknown): value is AccountPage {
 	return (
 		typeof value === 'object' &&
@@ -119,7 +159,11 @@ export function isAccountPage(value: unknown): value is AccountPage {
 		'nextCursor' in value.page &&
 		(value.page.nextCursor === null || typeof value.page.nextCursor === 'string') &&
 		'baseCurrency' in value &&
-		(value.baseCurrency === 'USD' || value.baseCurrency === 'LRD')
+		(value.baseCurrency === 'USD' || value.baseCurrency === 'LRD') &&
+		'totalCount' in value &&
+		typeof value.totalCount === 'number' &&
+		Number.isSafeInteger(value.totalCount) &&
+		value.totalCount >= 0
 	);
 }
 
@@ -187,7 +231,9 @@ function isAccount(value: unknown): value is Account {
 		typeof value.isSystem === 'boolean' &&
 		'isActive' in value &&
 		typeof value.isActive === 'boolean' &&
-		(!('parentAccountId' in value) || typeof value.parentAccountId === 'string')
+		(!('parentAccountId' in value) || typeof value.parentAccountId === 'string') &&
+		(!('parentAccountCode' in value) || typeof value.parentAccountCode === 'string') &&
+		(!('parentAccountName' in value) || typeof value.parentAccountName === 'string')
 	);
 }
 

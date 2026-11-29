@@ -35,6 +35,14 @@ type testStore struct {
 	updatedAccount     Account
 	createAccountError error
 	updateAccountError error
+	bulkAccounts       []Account
+	bulkAccountIDs     []string
+	bulkCompany        string
+	bulkActor          string
+	bulkKey            string
+	bulkHash           string
+	bulkIsActive       bool
+	bulkStatusError    error
 	accountWrite       AccountWrite
 	accountID          string
 	accountKey         string
@@ -46,6 +54,34 @@ type testStore struct {
 
 func (store *testStore) GetBaseCurrency(context.Context, string) (string, error) {
 	return store.baseCurrency, nil
+}
+
+func (store *testStore) CountAccounts(
+	_ context.Context,
+	_ string,
+	search string,
+	accountType string,
+	status string,
+) (int, error) {
+	count := 0
+	for _, account := range store.accounts {
+		if search != "" && !strings.Contains(
+			strings.ToLower(account.Code+" "+account.Name), strings.ToLower(search),
+		) {
+			continue
+		}
+		if accountType != "" && account.Type != accountType {
+			continue
+		}
+		if status == "active" && !account.IsActive {
+			continue
+		}
+		if status == "inactive" && account.IsActive {
+			continue
+		}
+		count++
+	}
+	return count, nil
 }
 
 func (store *testStore) ListAccounts(
@@ -110,6 +146,21 @@ func (store *testStore) UpdateAccount(
 	store.accountHash = requestHash
 	store.accountWrite = write
 	return store.updatedAccount, store.updateAccountError
+}
+
+func (store *testStore) UpdateAccountStatuses(
+	_ context.Context,
+	companyID, actorID, key, _, requestHash string,
+	accountIDs []string,
+	isActive bool,
+) ([]Account, error) {
+	store.bulkCompany = companyID
+	store.bulkActor = actorID
+	store.bulkKey = key
+	store.bulkHash = requestHash
+	store.bulkAccountIDs = append([]string(nil), accountIDs...)
+	store.bulkIsActive = isActive
+	return store.bulkAccounts, store.bulkStatusError
 }
 
 func (store *testStore) RecordAccountExport(
@@ -303,6 +354,9 @@ func TestListAccountsUsesStableCursorPages(t *testing.T) {
 	if len(first.Items) != 1 || first.Items[0].ID != accounts[0].ID || first.Page.NextCursor == nil {
 		t.Fatalf("first account page = %#v", first)
 	}
+	if first.TotalCount != 2 {
+		t.Fatalf("first account page total count = %d, want 2", first.TotalCount)
+	}
 	second, err := service.ListAccounts(
 		context.Background(),
 		companyID,
@@ -313,6 +367,9 @@ func TestListAccountsUsesStableCursorPages(t *testing.T) {
 	}
 	if len(second.Items) != 1 || second.Items[0].ID != accounts[1].ID || second.Page.NextCursor != nil {
 		t.Fatalf("second account page = %#v", second)
+	}
+	if second.TotalCount != 2 {
+		t.Fatalf("second account page total count = %d, want 2", second.TotalCount)
 	}
 }
 
@@ -393,6 +450,9 @@ func TestListAccountsFiltersBeforePagination(t *testing.T) {
 	}
 	if len(page.Items) != 1 || page.Items[0].Name != "Cash" || page.Page.NextCursor == nil {
 		t.Fatalf("filtered first page = %#v", page)
+	}
+	if page.TotalCount != 2 {
+		t.Fatalf("filtered total count = %d, want 2", page.TotalCount)
 	}
 	next, err := service.ListAccounts(context.Background(), uuid.NewString(), AccountQuery{
 		Page:   httpapi.PageQuery{Limit: 1, Cursor: *page.Page.NextCursor},

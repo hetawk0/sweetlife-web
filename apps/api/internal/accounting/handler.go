@@ -45,6 +45,11 @@ func (handler *HTTPHandler) Routes() http.Handler {
 			authz.PermissionAccountsManage, http.HandlerFunc(handler.updateAccount),
 		),
 	})
+	registerAccountingRoutes(mux, "/api/v1/companies/{companyID}/accounts/bulk-status", map[string]http.Handler{
+		http.MethodPost: handler.auth.RequireCompanyMutation(
+			authz.PermissionAccountsManage, http.HandlerFunc(handler.updateAccountStatuses),
+		),
+	})
 	registerAccountingRoutes(mux, "/api/v1/companies/{companyID}/accounts/export", map[string]http.Handler{
 		http.MethodGet: handler.auth.RequireCompanyPermission(
 			authz.PermissionAccountsManage, http.HandlerFunc(handler.exportAccounts),

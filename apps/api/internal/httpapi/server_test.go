@@ -163,6 +163,7 @@ func TestAccountingHandlerTakesPrecedenceOverCompanyFallback(t *testing.T) {
 		if r.URL.Path != "/api/v1/companies/test/accounts" &&
 			r.URL.Path != "/api/v1/companies/test/accounts/export" &&
 			r.URL.Path != "/api/v1/companies/test/accounts/account-id" &&
+			r.URL.Path != "/api/v1/companies/test/accounts/bulk-status" &&
 			r.URL.Path != "/api/v1/companies/test/journal-entries/entry/reversals" {
 			t.Errorf("accounting handler path = %q", r.URL.Path)
 		}
@@ -205,6 +206,19 @@ func TestAccountingHandlerTakesPrecedenceOverCompanyFallback(t *testing.T) {
 	))
 	if response.Code != http.StatusNoContent {
 		t.Fatalf("expected account update status %d, got %d", http.StatusNoContent, response.Code)
+	}
+
+	response = httptest.NewRecorder()
+	NewServer(nil, site, APIHandlers{
+		Companies:  companyHandler,
+		Accounting: accountingHandler,
+	}).ServeHTTP(response, httptest.NewRequest(
+		http.MethodPost,
+		"/api/v1/companies/test/accounts/bulk-status",
+		nil,
+	))
+	if response.Code != http.StatusNoContent {
+		t.Fatalf("expected bulk account status handler %d, got %d", http.StatusNoContent, response.Code)
 	}
 
 	response = httptest.NewRecorder()

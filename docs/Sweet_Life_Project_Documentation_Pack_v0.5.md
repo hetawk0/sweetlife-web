@@ -765,8 +765,9 @@ Routes are versioned under `/api/v1` and return JSON except for documented file 
 | `POST /auth/password-resets`, `POST /auth/password-resets/complete` | Request and complete a single-use email password reset | Implemented |
 | `GET /companies/{companyID}/members`, `PATCH /companies/{companyID}/members/{userID}` | Owner-only, company-scoped member listing, role changes and activation/deactivation; cursor-paginated and audited | Implemented |
 | `GET/POST /companies/{companyID}/invitations`, `DELETE /companies/{companyID}/invitations/{invitationID}` | List pending invitations, send invitations and revoke them; cursor-paginated and audited | Implemented |
-| `GET /companies/{companyID}/accounts` | Read the company-scoped chart of accounts with filters and cursor pagination (30, 50, 100 or 200 rows per page) | Implemented |
+| `GET /companies/{companyID}/accounts` | Read the company-scoped chart of accounts with search, type/status filters, stable cursor pagination (30, 50, 100 or 200 rows per page), filtered total count, and parent details | Implemented |
 | `POST /companies/{companyID}/accounts`, `PUT /companies/{companyID}/accounts/{accountID}` | Accountant-managed chart entries and subaccounts; idempotent and audited; accounts are deactivated rather than deleted | Implemented |
+| `POST /companies/{companyID}/accounts/bulk-status` | Atomically activate or deactivate up to 200 selected accounts, respecting account hierarchy and audit requirements | Implemented |
 | `GET /companies/{companyID}/accounts/export?format=csv\|xlsx` | Export all filtered accounts (maximum 10,000 rows); a required business reason is recorded in the company audit log | Implemented |
 | `GET /companies/{companyID}/journal-entries`, `POST /companies/{companyID}/journal-entries` | Read posted entries and create immutable, balanced general journals; writes are idempotent and audited | Implemented |
 | `POST /auth/invitations/accept` | Accept an invitation | Implemented |
