@@ -16,6 +16,64 @@ func (repo *Repository) SetMFAEmailPayloadCipher(payloadCipher *notifications.Pa
 	repo.mfaEmailPayloadCipher = payloadCipher
 }
 
+func (repo *Repository) GetMFAAccountSettings(
+	ctx context.Context,
+	userID string,
+) (MFAAccountSettings, error) {
+	var settings MFAAccountSettings
+	var eligible bool
+	err := repo.pool.QueryRow(ctx, `
+		SELECT totp_enabled_at IS NOT NULL,
+		       platform_role = 'super_admin'
+		           AND email_verified_at IS NOT NULL
+		           AND COALESCE(email, '') <> ''
+		           AND totp_enabled_at IS NOT NULL,
+		       mfa_email_backup_enabled
+		FROM users
+		WHERE id = $1 AND is_active
+	`, userID).Scan(
+		&settings.Enabled,
+		&eligible,
+		&settings.EmailBackupEnabled,
+	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return MFAAccountSettings{}, ErrNotFound
+	}
+	if err != nil {
+		return MFAAccountSettings{}, fmt.Errorf("read account MFA settings: %w", err)
+	}
+	settings.EmailBackupAvailable = eligible && repo.mfaEmailPayloadCipher != nil
+	settings.EmailBackupEnabled = settings.EmailBackupAvailable && settings.EmailBackupEnabled
+	return settings, nil
+}
+
+func (repo *Repository) SetMFAEmailBackup(ctx context.Context, userID string, enabled bool) error {
+	if enabled && repo.mfaEmailPayloadCipher == nil {
+		return ErrMFAEmailUnavailable
+	}
+	tag, err := repo.pool.Exec(ctx, `
+		UPDATE users
+		SET mfa_email_backup_enabled = $2, updated_at = now()
+		WHERE id = $1 AND is_active
+		  AND (
+		      NOT $2
+		      OR (
+		          platform_role = 'super_admin'
+		          AND email_verified_at IS NOT NULL
+		          AND COALESCE(email, '') <> ''
+		          AND totp_enabled_at IS NOT NULL
+		      )
+		  )
+	`, userID, enabled)
+	if err != nil {
+		return fmt.Errorf("update account MFA email backup setting: %w", err)
+	}
+	if tag.RowsAffected() != 1 {
+		return ErrForbidden
+	}
+	return nil
+}
+
 func (repo *Repository) GetMFAEmailOptions(ctx context.Context, challengeHash []byte) (MFAEmailOptions, error) {
 	var eligible, sent bool
 	err := repo.pool.QueryRow(ctx, `
@@ -23,6 +81,8 @@ func (repo *Repository) GetMFAEmailOptions(ctx context.Context, challengeHash []
 			u.platform_role = 'super_admin'
 			AND u.email IS NOT NULL AND length(trim(u.email)) > 0
 			AND u.email_verified_at IS NOT NULL
+			AND u.totp_enabled_at IS NOT NULL
+			AND u.mfa_email_backup_enabled
 		), c.mfa_email_code_hash IS NOT NULL
 		FROM auth_challenges c
 		JOIN users u ON u.id = c.user_id
@@ -50,7 +110,7 @@ func (repo *Repository) QueueMFAEmailCode(
 	if repo.mfaEmailPayloadCipher == nil {
 		return false, ErrMFAEmailUnavailable
 	}
-	if len(challengeHash) != 32 || len(codeHash) != 32 || !isEmailMFAOTP(code) {
+	if len(challengeHash) != 32 || len(codeHash) != 32 || !isSixDigitOTP(code) {
 		return false, ErrInvalidMFA
 	}
 
@@ -61,24 +121,28 @@ func (repo *Repository) QueueMFAEmailCode(
 	defer rollback(ctx, tx)
 
 	var fullName, recipient, role string
-	var emailVerified, sent bool
+	var emailVerified, sent, emailBackupEnabled, mfaEnabled bool
 	err = tx.QueryRow(ctx, `
 		SELECT u.full_name, COALESCE(u.email, ''), u.platform_role,
-		       u.email_verified_at IS NOT NULL, c.mfa_email_code_hash IS NOT NULL
+		       u.email_verified_at IS NOT NULL, c.mfa_email_code_hash IS NOT NULL,
+		       u.mfa_email_backup_enabled, u.totp_enabled_at IS NOT NULL
 		FROM auth_challenges c
 		JOIN users u ON u.id = c.user_id
 		WHERE c.token_hash = $1 AND c.purpose = 'mfa_login'
 		  AND c.consumed_at IS NULL AND c.expires_at > now()
 		  AND c.attempts < 10 AND u.is_active
 		FOR UPDATE OF c, u
-	`, challengeHash).Scan(&fullName, &recipient, &role, &emailVerified, &sent)
+	`, challengeHash).Scan(
+		&fullName, &recipient, &role, &emailVerified, &sent, &emailBackupEnabled, &mfaEnabled,
+	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, ErrUnauthenticated
 	}
 	if err != nil {
 		return false, fmt.Errorf("load MFA email code recipient: %w", err)
 	}
-	if role != "super_admin" || !emailVerified || recipient == "" {
+	if role != "super_admin" || !emailVerified || recipient == "" ||
+		!emailBackupEnabled || !mfaEnabled {
 		return false, ErrForbidden
 	}
 	if sent {
@@ -146,7 +210,8 @@ func (repo *Repository) ConsumeMFAEmailCode(
 		  AND c.mfa_email_code_hash = $2
 		  AND c.mfa_email_code_requested_at > now() - interval '10 minutes'
 		  AND c.mfa_email_code_attempts < 5
-		  AND u.platform_role = 'super_admin' AND u.is_active
+		  AND u.platform_role = 'super_admin' AND u.mfa_email_backup_enabled
+		  AND u.totp_enabled_at IS NOT NULL AND u.is_active
 		  AND u.email_verified_at IS NOT NULL
 		RETURNING c.user_id::text
 	`, challengeHash, codeHash).Scan(&userID)
@@ -167,7 +232,8 @@ func (repo *Repository) ConsumeMFAEmailCode(
 		  AND c.mfa_email_code_hash IS NOT NULL
 		  AND c.mfa_email_code_requested_at > now() - interval '10 minutes'
 		  AND c.mfa_email_code_attempts < 5
-		  AND u.platform_role = 'super_admin' AND u.is_active
+		  AND u.platform_role = 'super_admin' AND u.mfa_email_backup_enabled
+		  AND u.totp_enabled_at IS NOT NULL AND u.is_active
 		  AND u.email_verified_at IS NOT NULL
 	`, challengeHash); err != nil {
 		return false, fmt.Errorf("record invalid MFA email code attempt: %w", err)

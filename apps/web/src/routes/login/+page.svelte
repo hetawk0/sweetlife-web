@@ -10,9 +10,8 @@
 	let code = $state('');
 	let emailCodeAvailable = $state(false);
 	let emailCodeRequested = $state(false);
+	let mfaOptionsLoaded = $state(false);
 	let useEmailCode = $state(false);
-	let enrollment = $state<{ secret: string; provisioningUri: string } | null>(null);
-	let recoveryCodes = $state<string[]>([]);
 	let invitationToken = $state('');
 	let error = $state('');
 	let successMessage = $state('');
@@ -35,22 +34,8 @@
 		} else if (oauthError) {
 			error = 'Google sign-in could not be completed. Please try again.';
 		}
-		if (step === 'enroll_mfa') void beginEnrollment();
 		if (step === 'verify_mfa') void loadMFAOptions();
 	});
-
-	async function beginEnrollment() {
-		try {
-			const response = await authFetch('/mfa/enrollments', { method: 'POST' });
-			if (!response.ok) {
-				error = await problemDetail(response);
-				return;
-			}
-			enrollment = await response.json();
-		} catch {
-			error = 'Could not load multi-factor enrollment. Check your connection and try again.';
-		}
-	}
 
 	async function loadMFAOptions() {
 		try {
@@ -63,6 +48,7 @@
 				await response.json();
 			emailCodeAvailable = options.emailCodeAvailable;
 			emailCodeRequested = options.emailCodeRequested;
+			mfaOptionsLoaded = true;
 			useEmailCode = options.emailCodeRequested;
 		} catch {
 			error = 'Could not load sign-in security options. Check your connection and try again.';
@@ -83,6 +69,7 @@
 				await response.json();
 			emailCodeAvailable = options.emailCodeAvailable;
 			emailCodeRequested = options.emailCodeRequested;
+			mfaOptionsLoaded = true;
 			useEmailCode = true;
 			successMessage = 'Email code request submitted. Check your verified email and spam folder.';
 		} catch {
@@ -141,13 +128,8 @@
 		error = '';
 		successMessage = '';
 		try {
-			const enrollmentStep = step === 'enroll_mfa';
 			const response = await authFetch(
-				enrollmentStep
-					? '/mfa/enrollments/confirm'
-					: useEmailCode
-						? '/mfa/email-codes/verify'
-						: '/mfa/challenges',
+				useEmailCode ? '/mfa/email-codes/verify' : '/mfa/challenges',
 				{
 					method: 'POST',
 					body: JSON.stringify({ code, deviceName: 'Web browser' })
@@ -155,12 +137,6 @@
 			);
 			if (!response.ok) {
 				error = await problemDetail(response);
-				return;
-			}
-			if (enrollmentStep) {
-				const result: { recoveryCodes: string[] } = await response.json();
-				recoveryCodes = result.recoveryCodes;
-				step = 'recovery_codes';
 				return;
 			}
 			location.assign('/dashboard');
@@ -228,24 +204,14 @@
 			</a>
 			<p class="mb-2 text-xs font-bold tracking-[0.14em] text-sl-leaf-deep">SWEET LIFE BOOKS</p>
 			<h2 class="mb-2 text-3xl font-bold tracking-tight">
-				{step === 'enroll_mfa'
-					? 'Secure your account'
-					: step === 'verify_mfa'
-						? 'Verify it’s you'
-						: step === 'recovery_codes'
-							? 'Save your recovery codes'
-							: 'Welcome back'}
+				{step === 'verify_mfa' ? 'Verify it’s you' : 'Welcome back'}
 			</h2>
 			<p class="mb-7 text-sm leading-6 text-text-muted">
-				{step === 'enroll_mfa'
-					? 'Scan the setup link with an authenticator app, then enter its six-digit code.'
-					: step === 'verify_mfa'
-							? useEmailCode
-								? 'Enter the one-time code sent to your verified email address.'
-								: 'Enter a code from your authenticator app or one unused recovery code.'
-						: step === 'recovery_codes'
-							? 'These codes are shown once. Store them somewhere private and secure.'
-							: 'Sign in with your account details to continue to your workspace.'}
+				{step === 'verify_mfa'
+					? useEmailCode
+						? 'Enter the one-time code sent to your verified email address.'
+						: 'Enter a code from your authenticator app or one unused recovery code.'
+					: 'Sign in with your account details to continue to your workspace.'}
 			</p>
 
 			{#if error}
@@ -259,23 +225,7 @@
 				</div>
 			{/if}
 
-			{#if step === 'recovery_codes'}
-				<ul class="mb-6 grid grid-cols-2 gap-2 rounded-xl border border-border bg-surface p-4 font-mono text-sm">
-					{#each recoveryCodes as recoveryCode}
-						<li>{recoveryCode}</li>
-					{/each}
-				</ul>
-				<button class="min-h-12 w-full rounded-lg bg-primary px-4 font-semibold text-on-primary" onclick={() => location.assign('/dashboard')}>
-					Continue to workspace
-				</button>
-			{:else if step === 'enroll_mfa' || step === 'verify_mfa'}
-				{#if step === 'enroll_mfa' && enrollment}
-					<div class="mb-5 rounded-xl border border-border bg-surface p-4">
-						<p class="mb-2 text-xs font-semibold text-text-muted">Manual setup key</p>
-						<p class="mb-3 break-all font-mono text-sm font-bold">{enrollment.secret}</p>
-						<a class="text-sm font-semibold text-primary underline" href={enrollment.provisioningUri}>Open authenticator setup</a>
-					</div>
-				{/if}
+			{#if step === 'verify_mfa'}
 				<form class="grid gap-4" onsubmit={submitMfa}>
 					<label class="grid gap-1.5 text-sm font-semibold" for="mfa-code">
 						{useEmailCode ? 'Email verification code' : 'Authentication code'}
@@ -289,10 +239,17 @@
 							class="min-h-12 rounded-lg border border-border-input bg-surface px-3 font-normal outline-none focus:border-focus-ring focus:ring-2 focus:ring-focus-ring/20"
 						/>
 					</label>
-					<button disabled={busy || (step === 'enroll_mfa' && !enrollment)} class="min-h-12 rounded-lg bg-primary px-4 font-semibold text-on-primary disabled:opacity-60">
-						{busy ? 'Please wait…' : step === 'enroll_mfa' ? 'Enable and continue' : 'Verify and sign in'}
+					<button disabled={busy} class="min-h-12 rounded-lg bg-primary px-4 font-semibold text-on-primary disabled:opacity-60">
+						{busy ? 'Please wait…' : 'Verify and sign in'}
 					</button>
 				</form>
+				{#if mfaOptionsLoaded && !emailCodeAvailable}
+					<p class="mt-3 rounded-lg border border-border bg-surface-tint px-4 py-3 text-sm leading-5 text-text-muted" role="status">
+						Email backup is unavailable for this sign-in. It requires a verified email on a platform
+						Super Admin account with email delivery configured. Sign in with your authenticator or
+						recovery code, then verify your email in Settings before your next sign-in.
+					</p>
+				{/if}
 				{#if step === 'verify_mfa' && emailCodeAvailable}
 					{#if emailCodeRequested}
 						<button

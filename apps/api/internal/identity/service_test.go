@@ -11,24 +11,28 @@ import (
 )
 
 type fakeAuthenticatorStore struct {
-	user            User
-	userByID        User
-	userByEmail     User
-	userByGoogle    User
-	googleLinked    bool
-	acceptedInvite  AcceptedInvitation
-	invitationAdded bool
-	requiresMFA     bool
-	rateAllowed     bool
-	challenge       Challenge
-	createdPurpose  ChallengePurpose
-	mfaEmailOptions MFAEmailOptions
-	mfaEmailCode    string
-	mfaEmailHash    []byte
-	mfaEmailQueued  int
-	mfaEmailUsed    bool
-	challengeTries  int
-	err             error
+	user               User
+	userByID           User
+	userByEmail        User
+	userByGoogle       User
+	googleLinked       bool
+	acceptedInvite     AcceptedInvitation
+	invitationAdded    bool
+	rateAllowed        bool
+	challenge          Challenge
+	activeTOTP         []byte
+	pendingTOTP        []byte
+	recoveryHashes     [][]byte
+	usedRecovery       [][]byte
+	createdPurpose     ChallengePurpose
+	mfaEmailOptions    MFAEmailOptions
+	mfaAccountSettings MFAAccountSettings
+	mfaEmailCode       string
+	mfaEmailHash       []byte
+	mfaEmailQueued     int
+	mfaEmailUsed       bool
+	challengeTries     int
+	err                error
 }
 
 func (store *fakeAuthenticatorStore) AllowLoginAttempt(
@@ -101,15 +105,6 @@ func (store *fakeAuthenticatorStore) AcceptInvitation(
 	return AcceptedInvitation{}, store.err
 }
 
-func (store *fakeAuthenticatorStore) MFARequired(context.Context) (bool, error) {
-	return store.requiresMFA, store.err
-}
-
-func (store *fakeAuthenticatorStore) SetMFARequired(_ context.Context, required bool) error {
-	store.requiresMFA = required
-	return store.err
-}
-
 func (store *fakeAuthenticatorStore) CreateChallenge(
 	_ context.Context,
 	_ string,
@@ -127,6 +122,20 @@ func (store *fakeAuthenticatorStore) FindChallenge(context.Context, []byte) (Cha
 
 func (store *fakeAuthenticatorStore) GetMFAEmailOptions(context.Context, []byte) (MFAEmailOptions, error) {
 	return store.mfaEmailOptions, store.err
+}
+
+func (store *fakeAuthenticatorStore) GetMFAAccountSettings(context.Context, string) (MFAAccountSettings, error) {
+	settings := store.mfaAccountSettings
+	settings.Enabled = store.userByID.MFAEnabled
+	return settings, store.err
+}
+
+func (store *fakeAuthenticatorStore) SetMFAEmailBackup(_ context.Context, _ string, enabled bool) error {
+	if store.err != nil {
+		return store.err
+	}
+	store.mfaAccountSettings.EmailBackupEnabled = enabled
+	return nil
 }
 
 func (store *fakeAuthenticatorStore) QueueMFAEmailCode(
@@ -172,16 +181,48 @@ func (store *fakeAuthenticatorStore) ConsumeChallenge(context.Context, []byte) e
 	return store.err
 }
 
-func (store *fakeAuthenticatorStore) SavePendingTOTP(context.Context, string, []byte) error {
+func (store *fakeAuthenticatorStore) SavePendingTOTP(_ context.Context, _ string, secret []byte) error {
+	store.pendingTOTP = append([]byte(nil), secret...)
 	return store.err
 }
 
-func (store *fakeAuthenticatorStore) EnableMFA(context.Context, string, []byte, []byte, [][]byte) error {
+func (store *fakeAuthenticatorStore) GetTOTPSecrets(context.Context, string) ([]byte, []byte, error) {
+	return append([]byte(nil), store.activeTOTP...), append([]byte(nil), store.pendingTOTP...), store.err
+}
+
+func (store *fakeAuthenticatorStore) EnableAccountMFA(
+	_ context.Context, _ string, secret []byte, recoveryHashes [][]byte,
+) error {
+	store.activeTOTP = append([]byte(nil), secret...)
+	store.pendingTOTP = nil
+	store.recoveryHashes = recoveryHashes
+	store.userByID.MFAEnabled = true
 	return store.err
 }
 
-func (store *fakeAuthenticatorStore) ConsumeRecoveryCode(context.Context, string, []byte) (bool, error) {
-	return false, store.err
+func (store *fakeAuthenticatorStore) DisableAccountMFA(context.Context, string) error {
+	store.activeTOTP = nil
+	store.pendingTOTP = nil
+	store.recoveryHashes = nil
+	store.usedRecovery = nil
+	store.userByID.MFAEnabled = false
+	store.mfaAccountSettings.EmailBackupEnabled = false
+	return store.err
+}
+
+func (store *fakeAuthenticatorStore) ConsumeRecoveryCode(_ context.Context, _ string, hash []byte) (bool, error) {
+	if store.err != nil {
+		return false, store.err
+	}
+	for index, candidate := range store.recoveryHashes {
+		if !bytes.Equal(candidate, hash) {
+			continue
+		}
+		store.recoveryHashes = append(store.recoveryHashes[:index], store.recoveryHashes[index+1:]...)
+		store.usedRecovery = append(store.usedRecovery, append([]byte(nil), hash...))
+		return true, nil
+	}
+	return false, nil
 }
 
 func TestSuperAdminCanRequestAndUseOneTimeEmailMFACode(t *testing.T) {
@@ -220,7 +261,7 @@ func TestSuperAdminCanRequestAndUseOneTimeEmailMFACode(t *testing.T) {
 	if err != nil {
 		t.Fatalf("request email backup code: %v", err)
 	}
-	if !options.Available || !options.Requested || !isEmailMFAOTP(store.mfaEmailCode) {
+	if !options.Available || !options.Requested || !isSixDigitOTP(store.mfaEmailCode) {
 		t.Fatalf("email backup code was not requested correctly: options=%#v", options)
 	}
 	if _, err := service.RequestMFAEmailCode(context.Background(), challengeToken); err != nil {
@@ -277,7 +318,7 @@ func TestMFAEmailBackupIsUnavailableWhenNotEnabledForChallenge(t *testing.T) {
 	}
 }
 
-func TestLoginRequiresMFAWhenPolicyRequiresIt(t *testing.T) {
+func TestLoginDoesNotForceMFAForUnenrolledAccount(t *testing.T) {
 	t.Parallel()
 
 	passwordHash, err := auth.HashPassword("correct horse battery staple")
@@ -286,7 +327,6 @@ func TestLoginRequiresMFAWhenPolicyRequiresIt(t *testing.T) {
 	}
 	store := &fakeAuthenticatorStore{
 		user:        User{ID: "user-1", PasswordHash: passwordHash, IsActive: true},
-		requiresMFA: true,
 		rateAllowed: true,
 	}
 	sessionStore := &fakeSessionStore{}
@@ -307,15 +347,12 @@ func TestLoginRequiresMFAWhenPolicyRequiresIt(t *testing.T) {
 	if err != nil {
 		t.Fatalf("login: %v", err)
 	}
-	if result.Challenge == "" || result.NextStep != "enroll_mfa" || result.Session != nil {
-		t.Fatalf("privileged login did not require MFA enrollment: %#v", result)
-	}
-	if store.createdPurpose != ChallengeMFAEnrollment {
-		t.Fatalf("challenge purpose = %q, want MFA enrollment", store.createdPurpose)
+	if result.Session == nil || result.Challenge != "" || result.NextStep != "" {
+		t.Fatalf("unenrolled account did not sign in directly: %#v", result)
 	}
 }
 
-func TestLoginSkipsEnrolledMFAWhenSystemPolicyIsOff(t *testing.T) {
+func TestLoginRequiresMFAForEnrolledAccount(t *testing.T) {
 	t.Parallel()
 
 	passwordHash, err := auth.HashPassword("correct horse battery staple")
@@ -337,38 +374,8 @@ func TestLoginSkipsEnrolledMFAWhenSystemPolicyIsOff(t *testing.T) {
 	if err != nil {
 		t.Fatalf("login: %v", err)
 	}
-	if result.Session == nil || result.Challenge != "" || result.NextStep != "" {
-		t.Fatalf("MFA was required while system policy is off: %#v", result)
-	}
-	if store.createdPurpose != "" {
-		t.Fatalf("created unexpected MFA challenge with policy off: %q", store.createdPurpose)
-	}
-}
-
-func TestLoginRequiresMFAForEnrolledAccountWhenSystemPolicyIsOn(t *testing.T) {
-	t.Parallel()
-
-	passwordHash, err := auth.HashPassword("correct horse battery staple")
-	if err != nil {
-		t.Fatalf("hash test password: %v", err)
-	}
-	store := &fakeAuthenticatorStore{
-		user:        User{ID: "user-1", PasswordHash: passwordHash, IsActive: true, MFAEnabled: true},
-		requiresMFA: true,
-		rateAllowed: true,
-	}
-	sessions, _ := NewSessionManager(&fakeSessionStore{})
-	service, err := NewAuthService(store, sessions, make([]byte, 32), make([]byte, 32))
-	if err != nil {
-		t.Fatalf("create auth service: %v", err)
-	}
-
-	result, err := service.Login(context.Background(), "owner@example.test", "correct horse battery staple", "", "", "127.0.0.1:1234")
-	if err != nil {
-		t.Fatalf("login: %v", err)
-	}
-	if result.Challenge == "" || result.NextStep != "verify_mfa" || result.Session != nil {
-		t.Fatalf("system MFA policy did not require verification: %#v", result)
+	if result.Session != nil || result.Challenge == "" || result.NextStep != "verify_mfa" {
+		t.Fatalf("enrolled account did not receive an MFA challenge: %#v", result)
 	}
 	if store.createdPurpose != ChallengeMFAlogin {
 		t.Fatalf("challenge purpose = %q, want MFA login", store.createdPurpose)
@@ -450,6 +457,34 @@ func TestGoogleLoginLinksOnlyMatchingVerifiedEmail(t *testing.T) {
 	}
 	if !store.googleLinked || result.Session == nil {
 		t.Fatalf("verified matching account was not linked and signed in: %#v", result)
+	}
+}
+
+func TestGoogleLoginRequiresMFAOnlyForEnrolledAccount(t *testing.T) {
+	t.Parallel()
+
+	store := &fakeAuthenticatorStore{
+		userByEmail: User{
+			ID: "existing-user", Email: "person@example.test", IsActive: true, MFAEnabled: true,
+		},
+		rateAllowed: true,
+	}
+	sessions, _ := NewSessionManager(&fakeSessionStore{})
+	service, err := NewAuthService(store, sessions, make([]byte, 32), make([]byte, 32))
+	if err != nil {
+		t.Fatalf("create auth service: %v", err)
+	}
+	result, err := service.LoginWithGoogle(context.Background(), auth.GoogleIdentity{
+		Subject: "google-subject", Email: "person@example.test", EmailVerified: true, Name: "Person",
+	}, "", "Web browser", "test-agent", "127.0.0.1:1234")
+	if err != nil {
+		t.Fatalf("Google login: %v", err)
+	}
+	if result.Session != nil || result.NextStep != "verify_mfa" || result.Challenge == "" {
+		t.Fatalf("enrolled Google account did not receive an MFA challenge: %#v", result)
+	}
+	if store.createdPurpose != ChallengeMFAlogin {
+		t.Fatalf("challenge purpose = %q, want MFA login", store.createdPurpose)
 	}
 }
 

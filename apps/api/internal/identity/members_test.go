@@ -302,6 +302,31 @@ func TestMemberServiceHashesPasswordAndNormalizesCreatedMember(t *testing.T) {
 	}
 }
 
+func TestMemberServiceDoesNotRequirePasswordChangeByDefault(t *testing.T) {
+	t.Parallel()
+
+	store := &fakeMemberStore{}
+	service, err := NewMemberService(store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = service.CreateMember(
+		context.Background(),
+		uuid.NewString(),
+		uuid.NewString(),
+		MemberCreate{
+			FullName: "Jane Doe", Email: "jane@example.test", Role: "agent",
+			Password: "12345678",
+		},
+	)
+	if err != nil {
+		t.Fatalf("create member with default password-change behavior: %v", err)
+	}
+	if store.create.PasswordChangeRequired {
+		t.Fatal("new member was required to change the supplied password")
+	}
+}
+
 func TestMemberServiceRejectsInvalidCreateWithoutCallingStore(t *testing.T) {
 	t.Parallel()
 

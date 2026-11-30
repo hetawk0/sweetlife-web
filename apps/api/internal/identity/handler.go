@@ -95,16 +95,17 @@ func (handler *HTTPHandler) Routes() http.Handler {
 	mux.HandleFunc("POST /email-verifications", handler.requestEmailVerification)
 	mux.HandleFunc("POST /email-verifications/code", handler.verifyEmailCode)
 	mux.HandleFunc("POST /email-verifications/verify", handler.completeEmailVerification)
-	mux.HandleFunc("GET /system/security-settings", handler.getSystemSecuritySettings)
-	mux.HandleFunc("PATCH /system/security-settings", handler.updateSystemSecuritySettings)
 	mux.HandleFunc("GET /system/business-setup", handler.getBusinessSetup)
 	mux.HandleFunc("PUT /system/business-setup", handler.initializeBusinessSetup)
 	mux.HandleFunc("GET /system/companies", handler.listSystemCompanies)
 	mux.HandleFunc("POST /password-resets", handler.requestPasswordReset)
 	mux.HandleFunc("POST /password-resets/complete", handler.completePasswordReset)
 	mux.HandleFunc("POST /sessions", handler.createSession)
+	mux.HandleFunc("GET /mfa", handler.getMFASettings)
 	mux.HandleFunc("POST /mfa/enrollments", handler.startMFAEnrollment)
 	mux.HandleFunc("POST /mfa/enrollments/confirm", handler.confirmMFAEnrollment)
+	mux.HandleFunc("DELETE /mfa", handler.disableMFA)
+	mux.HandleFunc("PUT /mfa/email-backup", handler.setMFAEmailBackup)
 	mux.HandleFunc("GET /mfa/options", handler.mfaOptions)
 	mux.HandleFunc("POST /mfa/email-codes", handler.requestMFAEmailCode)
 	mux.HandleFunc("POST /mfa/email-codes/verify", handler.verifyMFAEmailCode)
@@ -637,11 +638,27 @@ func (handler *HTTPHandler) startMFAEnrollment(w http.ResponseWriter, r *http.Re
 	if !handler.requireSameOrigin(w, r) {
 		return
 	}
-	challenge, ok := handler.challengeCookie(w, r)
-	if !ok {
+	session, ok := handler.authenticatedSession(w, r)
+	if !ok || !handler.validateCSRF(w, r, session.CSRFTokenHash) {
 		return
 	}
-	enrollment, err := handler.authService.StartMFAEnrollment(r.Context(), challenge)
+	if handler.accounts == nil {
+		handler.writeError(w, r, ErrAccountUnavailable)
+		return
+	}
+	var body struct {
+		CurrentPassword string `json:"currentPassword"`
+	}
+	if !decodeBody(w, r, &body) {
+		return
+	}
+	if len(body.CurrentPassword) > 1024 {
+		httpapi.WriteProblem(w, r, http.StatusBadRequest, "Bad Request", "The current password is too long.")
+		return
+	}
+	enrollment, err := handler.accounts.StartMFAEnrollment(
+		r.Context(), session.UserID, body.CurrentPassword, session.CreatedAt, r.RemoteAddr,
+	)
 	if err != nil {
 		handler.writeError(w, r, err)
 		return
@@ -654,38 +671,117 @@ func (handler *HTTPHandler) confirmMFAEnrollment(w http.ResponseWriter, r *http.
 	if !handler.requireSameOrigin(w, r) {
 		return
 	}
-	challenge, ok := handler.challengeCookie(w, r)
-	if !ok {
+	session, ok := handler.authenticatedSession(w, r)
+	if !ok || !handler.validateCSRF(w, r, session.CSRFTokenHash) {
+		return
+	}
+	if handler.accounts == nil {
+		handler.writeError(w, r, ErrAccountUnavailable)
 		return
 	}
 	var body struct {
-		Code       string `json:"code"`
-		DeviceName string `json:"deviceName"`
+		Code string `json:"code"`
 	}
 	if !decodeBody(w, r, &body) {
 		return
 	}
-	if body.DeviceName == "" {
-		body.DeviceName = "Web browser"
-	}
-	if len(r.UserAgent()) > 512 {
-		httpapi.WriteProblem(w, r, http.StatusBadRequest, "Bad Request", "The browser details are too long.")
-		return
-	}
-	result, err := handler.authService.ConfirmMFAEnrollment(
-		r.Context(), challenge, body.Code, body.DeviceName, r.UserAgent(),
+	recoveryCodes, err := handler.accounts.ConfirmMFAEnrollment(
+		r.Context(), session.UserID, body.Code, r.RemoteAddr,
 	)
 	if err != nil {
 		handler.writeError(w, r, err)
 		return
 	}
-	handler.setSessionCookies(w, result.Session)
-	handler.clearChallengeCookie(w)
 	w.Header().Set("Cache-Control", "no-store")
 	httpapi.WriteJSON(w, http.StatusCreated, map[string]any{
-		"session":       result.Session.Session,
-		"recoveryCodes": result.RecoveryCodes,
+		"enabled":       true,
+		"recoveryCodes": recoveryCodes,
 	})
+}
+
+func (handler *HTTPHandler) getMFASettings(w http.ResponseWriter, r *http.Request) {
+	session, ok := handler.authenticatedSession(w, r)
+	if !ok {
+		return
+	}
+	settings, err := handler.authService.store.GetMFAAccountSettings(r.Context(), session.UserID)
+	if err != nil {
+		handler.writeError(w, r, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	httpapi.WriteJSON(w, http.StatusOK, settings)
+}
+
+func (handler *HTTPHandler) setMFAEmailBackup(w http.ResponseWriter, r *http.Request) {
+	if !handler.requireSameOrigin(w, r) {
+		return
+	}
+	session, ok := handler.authenticatedSession(w, r)
+	if !ok || !handler.validateCSRF(w, r, session.CSRFTokenHash) {
+		return
+	}
+	if handler.accounts == nil {
+		handler.writeError(w, r, ErrAccountUnavailable)
+		return
+	}
+	var body struct {
+		Enabled         *bool  `json:"enabled"`
+		CurrentPassword string `json:"currentPassword"`
+	}
+	if !decodeBody(w, r, &body) {
+		return
+	}
+	if body.Enabled == nil || len(body.CurrentPassword) > 1024 {
+		httpapi.WriteProblem(w, r, http.StatusBadRequest, "Bad Request", "The email backup setting is invalid.")
+		return
+	}
+	settings, err := handler.accounts.SetMFAEmailBackup(
+		r.Context(),
+		session.UserID,
+		body.CurrentPassword,
+		*body.Enabled,
+		session.CreatedAt,
+		r.RemoteAddr,
+	)
+	if err != nil {
+		handler.writeError(w, r, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	httpapi.WriteJSON(w, http.StatusOK, settings)
+}
+
+func (handler *HTTPHandler) disableMFA(w http.ResponseWriter, r *http.Request) {
+	if !handler.requireSameOrigin(w, r) {
+		return
+	}
+	session, ok := handler.authenticatedSession(w, r)
+	if !ok || !handler.validateCSRF(w, r, session.CSRFTokenHash) {
+		return
+	}
+	if handler.accounts == nil {
+		handler.writeError(w, r, ErrAccountUnavailable)
+		return
+	}
+	var body struct {
+		CurrentPassword string `json:"currentPassword"`
+		Code            string `json:"code"`
+	}
+	if !decodeBody(w, r, &body) {
+		return
+	}
+	if len(body.CurrentPassword) > 1024 || len(body.Code) > 32 {
+		httpapi.WriteProblem(w, r, http.StatusBadRequest, "Bad Request", "The security details are invalid.")
+		return
+	}
+	if err := handler.accounts.DisableMFA(
+		r.Context(), session.UserID, body.CurrentPassword, body.Code, session.CreatedAt, r.RemoteAddr,
+	); err != nil {
+		handler.writeError(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (handler *HTTPHandler) mfaOptions(w http.ResponseWriter, r *http.Request) {
@@ -826,54 +922,6 @@ func (handler *HTTPHandler) currentSession(w http.ResponseWriter, r *http.Reques
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	httpapi.WriteJSON(w, http.StatusOK, map[string]any{"session": session})
-}
-
-func (handler *HTTPHandler) getSystemSecuritySettings(w http.ResponseWriter, r *http.Request) {
-	session, ok := handler.authenticatedSession(w, r)
-	if !ok {
-		return
-	}
-	if session.PlatformRole != "super_admin" {
-		httpapi.WriteProblem(w, r, http.StatusForbidden, "Forbidden", "This setting is available to Super Admins only.")
-		return
-	}
-	required, err := handler.authService.store.MFARequired(r.Context())
-	if err != nil {
-		handler.writeError(w, r, err)
-		return
-	}
-	w.Header().Set("Cache-Control", "no-store")
-	httpapi.WriteJSON(w, http.StatusOK, map[string]bool{"mfaRequired": required})
-}
-
-func (handler *HTTPHandler) updateSystemSecuritySettings(w http.ResponseWriter, r *http.Request) {
-	if !handler.requireSameOrigin(w, r) {
-		return
-	}
-	session, ok := handler.authenticatedSession(w, r)
-	if !ok || !handler.validateCSRF(w, r, session.CSRFTokenHash) {
-		return
-	}
-	if session.PlatformRole != "super_admin" {
-		httpapi.WriteProblem(w, r, http.StatusForbidden, "Forbidden", "This setting is available to Super Admins only.")
-		return
-	}
-	var body struct {
-		MFARequired *bool `json:"mfaRequired"`
-	}
-	if !decodeBody(w, r, &body) {
-		return
-	}
-	if body.MFARequired == nil {
-		httpapi.WriteProblem(w, r, http.StatusBadRequest, "Bad Request", "mfaRequired must be provided.")
-		return
-	}
-	if err := handler.authService.store.SetMFARequired(r.Context(), *body.MFARequired); err != nil {
-		handler.writeError(w, r, err)
-		return
-	}
-	w.Header().Set("Cache-Control", "no-store")
-	httpapi.WriteJSON(w, http.StatusOK, map[string]bool{"mfaRequired": *body.MFARequired})
 }
 
 func (handler *HTTPHandler) listSessions(w http.ResponseWriter, r *http.Request) {
@@ -1054,6 +1102,10 @@ func (handler *HTTPHandler) writeError(w http.ResponseWriter, r *http.Request, e
 		httpapi.WriteProblem(w, r, http.StatusUnauthorized, "Unauthorized", "The provided credentials or session are invalid.")
 	case errors.Is(err, ErrForbidden):
 		httpapi.WriteProblem(w, r, http.StatusForbidden, "Forbidden", "You are not allowed to perform this operation.")
+	case errors.Is(err, ErrRecentAuthentication):
+		httpapi.WriteProblem(w, r, http.StatusUnauthorized, "Unauthorized", "Sign in again before changing multi-factor settings.")
+	case errors.Is(err, ErrMFAEnrollmentConflict):
+		httpapi.WriteProblem(w, r, http.StatusConflict, "Conflict", "The multi-factor setup has expired or the account security setting has changed. Try again.")
 	case errors.Is(err, ErrNotFound):
 		httpapi.WriteProblem(w, r, http.StatusNotFound, "Not Found", "The requested resource does not exist.")
 	case errors.Is(err, ErrMFAUnavailable):

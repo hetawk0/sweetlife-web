@@ -21,6 +21,8 @@ var (
 	ErrPasswordReused           = errors.New("new password matches the current password")
 	ErrEmailChangeInvalid       = errors.New("email change link is invalid or expired")
 	ErrMFAEmailUnavailable      = errors.New("MFA email backup is unavailable")
+	ErrMFAEnrollmentConflict    = errors.New("MFA enrollment cannot be completed")
+	ErrRecentAuthentication     = errors.New("recent authentication is required")
 	ErrInvalidMemberRequest     = errors.New("company member request is invalid")
 	ErrLastCompanyOwner         = errors.New("company must retain an active owner")
 	ErrInvalidBusinessSetup     = errors.New("business setup details are invalid")
@@ -86,20 +88,24 @@ type RotationInput struct {
 type ChallengePurpose string
 
 const (
-	ChallengeMFAlogin      ChallengePurpose = "mfa_login"
-	ChallengeMFAEnrollment ChallengePurpose = "mfa_enrollment"
+	ChallengeMFAlogin ChallengePurpose = "mfa_login"
 )
 
 type Challenge struct {
-	UserID               string
-	Purpose              ChallengePurpose
-	TOTPSecretEnc        []byte
-	PendingTOTPSecretEnc []byte
+	UserID        string
+	Purpose       ChallengePurpose
+	TOTPSecretEnc []byte
 }
 
 type MFAEmailOptions struct {
 	Available bool `json:"emailCodeAvailable"`
 	Requested bool `json:"emailCodeRequested"`
+}
+
+type MFAAccountSettings struct {
+	Enabled              bool `json:"enabled"`
+	EmailBackupAvailable bool `json:"emailBackupAvailable"`
+	EmailBackupEnabled   bool `json:"emailBackupEnabled"`
 }
 
 type Invitation struct {

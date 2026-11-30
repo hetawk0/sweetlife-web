@@ -33,7 +33,7 @@
 	let role = $state('agent');
 	let password = $state('');
 	let confirmation = $state('');
-	let passwordChangeRequired = $state(true);
+	let passwordChangeRequired = $state(false);
 	let validationError = $state('');
 
 	async function submit(event: SubmitEvent) {
@@ -61,7 +61,7 @@
 			password = '';
 			confirmation = '';
 			role = 'agent';
-			passwordChangeRequired = true;
+			passwordChangeRequired = false;
 		}
 	}
 </script>
@@ -160,9 +160,9 @@
 				disabled={creating}
 			/>
 			<span>
-				<strong class="block">Require password change at first sign-in</strong>
+				<strong class="block">Require a password change at first sign-in (optional)</strong>
 				<span class="text-xs text-text-muted">
-					When enabled, company data stays blocked until the member chooses a new password.
+					Leave this unchecked so the member can use this password or change it later. We recommend choosing a personal password, but it is not required.
 				</span>
 			</span>
 		</label>

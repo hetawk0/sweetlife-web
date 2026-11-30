@@ -9,6 +9,7 @@
     "dev:web": "npm run dev --workspace=@sweetlife/web",
     "dev:api": "go run ./apps/api/cmd/api",
     "db:migrate": "go run ./apps/api/cmd/migrate",
+    "db:migrate:remote": "python3 scripts/db-migrate.py",
     "check": "npm run check --workspace=@sweetlife/web && go vet ./...",
     "test": "go test ./...",
     "build:vercel": "npm run build --workspace=@sweetlife/web && mkdir -p bin && go build -o bin/sweetlife ./cmd/api",

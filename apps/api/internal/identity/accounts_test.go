@@ -471,7 +471,7 @@ func TestRequestEmailVerificationSendsLinkAndOneTimeCode(t *testing.T) {
 		string(tokenHash[:]) != string(store.emailVerificationHash) {
 		t.Fatalf("email verification link does not match stored token: url=%q err=%v", data.ActionURL, err)
 	}
-	if !isEmailMFAOTP(data.Code) {
+	if !isSixDigitOTP(data.Code) {
 		t.Fatalf("verification code has invalid format: %q", data.Code)
 	}
 	if strings.Contains(string(store.emailVerificationPayload), token) ||

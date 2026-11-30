@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import WorkspaceSidebar from '../../lib/components/WorkspaceSidebar.svelte';
+	import MfaSettings from '../../lib/components/settings/MfaSettings.svelte';
 	import { authFetch, currentSessionResponse, problemDetail } from '../../lib/auth-api';
 	import {
 		MAX_PASSWORD_LENGTH,
@@ -25,12 +26,6 @@
 
 	let session = $state<ProfileSession | null>(null);
 	let fullName = $state('');
-	let mfaRequired = $state(false);
-	let savedMfaRequired = $state(false);
-	let mfaSettingsLoaded = $state(false);
-	let mfaSettingsBusy = $state(false);
-	let mfaSettingsError = $state('');
-	let mfaSettingsNotice = $state('');
 	let newEmail = $state('');
 	let emailCurrentPassword = $state('');
 	let verificationCurrentPassword = $state('');
@@ -77,61 +72,10 @@
 			}
 			session = result.session;
 			fullName = result.session.fullName;
-			if (result.session.platformRole === 'super_admin') {
-				await loadSystemSecuritySettings();
-			}
 		} catch {
 			loadError = 'Could not load your account settings. Check your connection and try again.';
 		} finally {
 			checkingSession = false;
-		}
-	}
-
-	async function loadSystemSecuritySettings() {
-		mfaSettingsError = '';
-		try {
-			const response = await authFetch('/system/security-settings');
-			if (!response.ok) {
-				mfaSettingsError = await problemDetail(response);
-				return;
-			}
-			const result: unknown = await response.json();
-			if (
-				typeof result !== 'object' ||
-				result === null ||
-				!('mfaRequired' in result) ||
-				typeof result.mfaRequired !== 'boolean'
-			) {
-				mfaSettingsError = 'The sign-in security setting could not be read. Try again.';
-				return;
-			}
-			mfaRequired = result.mfaRequired;
-			savedMfaRequired = result.mfaRequired;
-			mfaSettingsLoaded = true;
-		} catch {
-			mfaSettingsError = 'Could not load the sign-in security setting. Check your connection and try again.';
-		}
-	}
-
-	async function saveSystemSecuritySettings() {
-		mfaSettingsError = '';
-		mfaSettingsNotice = '';
-		mfaSettingsBusy = true;
-		try {
-			const response = await authFetch('/system/security-settings', {
-				method: 'PATCH',
-				body: JSON.stringify({ mfaRequired })
-			});
-			if (!response.ok) {
-				mfaSettingsError = await problemDetail(response);
-				return;
-			}
-			savedMfaRequired = mfaRequired;
-			mfaSettingsNotice = 'Sign-in security settings have been updated.';
-		} catch {
-			mfaSettingsError = 'The sign-in security setting could not be saved. Check your connection and try again.';
-		} finally {
-			mfaSettingsBusy = false;
 		}
 	}
 
@@ -406,49 +350,7 @@
 				</form>
 			</section>
 
-			{#if session.platformRole === 'super_admin'}
-				<section class="mb-6 rounded-2xl border border-border bg-surface p-5 shadow-sm sm:p-7">
-					<h2 class="mb-1 text-lg font-bold">Sign-in security</h2>
-					<p class="mb-5 text-sm leading-6 text-text-muted">
-						Multi-factor authentication is optional and off by default. You can require an extra sign-in step for all accounts here.
-					</p>
-					{#if mfaSettingsError}
-						<p class="mb-4 rounded-lg border border-danger/30 bg-danger-bg p-3 text-sm text-danger" role="alert">
-							{mfaSettingsError}
-						</p>
-					{/if}
-					{#if mfaSettingsNotice}
-						<p class="mb-4 rounded-lg border border-success/30 bg-success-bg p-3 text-sm text-success" role="status">
-							{mfaSettingsNotice}
-						</p>
-					{/if}
-					{#if mfaSettingsLoaded}
-						<label class="mb-4 flex items-start gap-3 text-sm">
-							<input
-								bind:checked={mfaRequired}
-								type="checkbox"
-								class="mt-1 h-4 w-4 accent-primary"
-							/>
-							<span>
-								<span class="block font-semibold">Require multi-factor authentication</span>
-								<span class="mt-1 block leading-5 text-text-muted">
-									When enabled, everyone must complete an additional verification step when signing in.
-								</span>
-							</span>
-						</label>
-						<button
-							type="button"
-							disabled={mfaSettingsBusy || mfaRequired === savedMfaRequired}
-							onclick={() => void saveSystemSecuritySettings()}
-							class="min-h-10 rounded-lg bg-primary px-4 font-semibold text-on-primary hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-60"
-						>
-							{mfaSettingsBusy ? 'Saving…' : 'Save sign-in security'}
-						</button>
-					{:else if !mfaSettingsError}
-						<p class="text-sm text-text-muted" role="status">Loading sign-in security setting…</p>
-					{/if}
-				</section>
-			{/if}
+			<MfaSettings />
 
 			{#if !session.emailVerified}
 				<section class="mb-6 rounded-2xl border border-border bg-surface p-5 shadow-sm sm:p-7">
