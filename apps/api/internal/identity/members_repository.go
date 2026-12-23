@@ -345,6 +345,26 @@ func (repo *Repository) SetMemberPassword(
 		return fmt.Errorf("find company member for password reset: %w", err)
 	}
 
+	// A password is account-wide, so a company owner may not set it for a platform
+	// administrator or for someone who also belongs to another company.
+	var allowed bool
+	if err := tx.QueryRow(ctx, `
+		SELECT EXISTS (SELECT 1 FROM users WHERE id = $2 AND platform_role = 'super_admin')
+			OR NOT EXISTS (
+				SELECT 1 FROM users target
+				WHERE target.id = $3 AND (
+					target.platform_role = 'super_admin'
+					OR EXISTS (SELECT 1 FROM memberships other
+						WHERE other.user_id = target.id AND other.company_id <> $1)
+				)
+			)
+	`, companyID, actorID, userID).Scan(&allowed); err != nil {
+		return fmt.Errorf("authorize company member password reset: %w", err)
+	}
+	if !allowed {
+		return ErrForbidden
+	}
+
 	if _, err := tx.Exec(ctx, `
 		UPDATE users
 		SET password_hash = $2, password_change_required = $3, updated_at = now()

@@ -202,7 +202,7 @@ func Run() error {
 
 	server := &http.Server{
 		Addr:              cfg.Address,
-		Handler:           httpapi.NewServer(database, site, routes),
+		Handler:           useForwardedAddress(httpapi.NewServer(database, site, routes), os.Getenv("VERCEL") != ""),
 		ReadHeaderTimeout: 5 * time.Second,
 		IdleTimeout:       60 * time.Second,
 	}
