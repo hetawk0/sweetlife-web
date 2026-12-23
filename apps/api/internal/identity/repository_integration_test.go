@@ -928,6 +928,24 @@ func TestPostgresDirectMemberCreationAndPasswordReset(t *testing.T) {
 		t.Fatalf("owner-set password hash verification: valid=%t error=%v", valid, err)
 	}
 
+	// A platform administrator's password is not a company owner's to set.
+	setPlatformRole := func(role string) {
+		if _, err := pool.Exec(ctx, `UPDATE users SET platform_role = $2 WHERE id = $1`, member.UserID, role); err != nil {
+			t.Fatalf("set platform role: %v", err)
+		}
+	}
+	var originalRole string
+	if err := pool.QueryRow(ctx, `SELECT platform_role::text FROM users WHERE id = $1`, member.UserID).Scan(&originalRole); err != nil {
+		t.Fatalf("read platform role: %v", err)
+	}
+	setPlatformRole("super_admin")
+	if err := service.SetMemberPassword(
+		ctx, ownerID, companyID, member.UserID, "integration takeover attempt", false,
+	); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("owner set a Super Admin password: %v", err)
+	}
+	setPlatformRole(originalRole)
+
 	superAdminID := uuid.NewString()
 	if _, err := pool.Exec(ctx, `
 		INSERT INTO users (id, full_name, email, password_hash, platform_role)
