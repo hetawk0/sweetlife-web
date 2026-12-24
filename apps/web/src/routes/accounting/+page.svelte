@@ -9,6 +9,7 @@
 		accountQueryParams,
 		downloadCompanyAccountExport,
 		isAccountPage,
+		listCompanyAccounts,
 		updateCompanyAccountStatuses,
 		type Account,
 		type AccountExportFormat,
@@ -136,9 +137,10 @@
 			companyId = membership.companyId;
 			companyName = membership.name;
 
-			const [accountResponse, journalResponse] = await Promise.all([
+			const [accountResponse, journalResponse, allAccounts] = await Promise.all([
 				companyFetch(`/companies/${companyId}/accounts?${accountQueryParams(appliedAccountFilters()).toString()}`),
-				companyFetch(`/companies/${companyId}/journal-entries?limit=20`)
+				companyFetch(`/companies/${companyId}/journal-entries?limit=20`),
+				listCompanyAccounts(companyId)
 			]);
 			if (!accountResponse.ok) {
 				error = await problemDetail(accountResponse);
@@ -154,7 +156,8 @@
 				error = 'Accounting data could not be read. Reload the page and try again.';
 				return;
 			}
-			accounts = accountResult.items;
+			// The journal dropdown needs every active account, not one directory page.
+			accounts = allAccounts.filter((account) => account.isActive);
 			visibleAccounts = accountResult.items;
 			totalAccountCount = accountResult.totalCount;
 			nextAccountCursor = accountResult.page.nextCursor;
@@ -243,9 +246,6 @@
 			}
 			visibleAccounts = [...visibleAccounts, ...result.items];
 			totalAccountCount = result.totalCount;
-			if (isDefaultActiveFilter(appliedAccountFilters())) {
-				accounts = [...accounts, ...result.items];
-			}
 			nextAccountCursor = result.page.nextCursor;
 			return true;
 		} catch {
@@ -301,7 +301,6 @@
 				appliedAccountStatusFilter = filters.status;
 				appliedAccountPageSize = filters.limit;
 			}
-			if (isDefaultActiveFilter(filters)) accounts = result.items;
 			return true;
 		} catch {
 			error = 'Could not search accounts. Check your connection and try again.';
@@ -348,10 +347,6 @@
 			status: appliedAccountStatusFilter,
 			limit: appliedAccountPageSize
 		};
-	}
-
-	function isDefaultActiveFilter(filters: AccountFilters): boolean {
-		return filters.status === 'active' && filters.search === '' && filters.type === '';
 	}
 
 	async function showNextAccountPage() {
