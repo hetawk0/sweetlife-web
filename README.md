@@ -1,5 +1,8 @@
 # Sweet Life Group of Company
 
+![Home page screenshot](docs/screenshot.jpg)
+
+
 Sweet Life's primary product focus is bookkeeping and operations for Sweet Life Mineral Water. Group and Cargo details are informational; cargo operations are scoped for a later phase. The web repository uses SvelteKit and Tailwind CSS for the interface and Go for the REST API. The frontend is built as static files, embedded in the Go service, and served with the API from one process and one domain.
 
 The Flutter application in `mobile/` is a separate Git repository and is excluded from this repository.
