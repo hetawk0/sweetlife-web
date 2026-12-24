@@ -69,8 +69,10 @@ func (h handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !strings.Contains(path.Base(relativePath), ".") {
-		if body, ok := h.readPage("index.html"); ok {
-			serve(w, r, "index.html", body, true)
+		// The empty application shell for signed-in routes; index.html is the public home page.
+		if body, ok := h.readPage("200.html"); ok {
+			w.Header().Set("X-Robots-Tag", "noindex")
+			serve(w, r, "200.html", body, true)
 			return
 		}
 	}
@@ -116,6 +118,8 @@ func serve(w http.ResponseWriter, r *http.Request, name string, body []byte, isP
 		contentType = "application/octet-stream"
 	}
 	w.Header().Set("Content-Type", contentType)
+	// Embedded files only change with a deployment, which also empties Vercel's edge cache.
+	w.Header().Set("Vercel-CDN-Cache-Control", "max-age=86400")
 	if isPage {
 		w.Header().Set("Cache-Control", "no-cache")
 	} else if strings.HasPrefix(name, "_app/immutable/") {

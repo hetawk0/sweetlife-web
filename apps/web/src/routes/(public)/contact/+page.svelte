@@ -1,24 +1,13 @@
 <script lang="ts">
+	import Seo from '../../../lib/components/public/Seo.svelte';
 	import { companyContact } from '../../../lib/config/company-contact';
 </script>
 
-<svelte:head>
-	<title>Contact | Sweet Life Group of Company</title>
-	<meta
-		name="description"
-		content="Contact Sweet Life Group of Company by email, phone or WhatsApp, or find us in Jacob Town, Paynesville."
-	/>
-	<meta name="robots" content="index,follow" />
-	<link rel="canonical" href="https://sweetlife.ekddigital.com/contact" />
-	<meta property="og:type" content="website" />
-	<meta property="og:title" content="Contact | Sweet Life Group of Company" />
-	<meta
-		property="og:description"
-		content="Reach Sweet Life Group of Company by email, phone or WhatsApp."
-	/>
-	<meta property="og:url" content="https://sweetlife.ekddigital.com/contact" />
-	<meta name="twitter:card" content="summary" />
-</svelte:head>
+<Seo
+	title="Contact | Sweet Life Group of Company"
+	description="Contact Sweet Life Group of Company by email, phone or WhatsApp, or find us in Jacob Town, Paynesville."
+	path="/contact"
+/>
 
 <main id="main">
 	<section class="bg-nav-bg text-white">

@@ -12,6 +12,7 @@ func TestHandlerServesAssetsAndApplicationFallback(t *testing.T) {
 
 	handler := NewWithFS(fstest.MapFS{
 		"pages/index.html":                       &fstest.MapFile{Data: []byte("<html>app</html>")},
+		"pages/200.html":                         &fstest.MapFile{Data: []byte("<html>shell</html>")},
 		"pages/about.html":                       &fstest.MapFile{Data: []byte("<html>about</html>")},
 		"pages/reports/index.html":               &fstest.MapFile{Data: []byte("<html>reports</html>")},
 		"assets/favicon.ico":                     &fstest.MapFile{Data: []byte("icon")},
@@ -31,8 +32,8 @@ func TestHandlerServesAssetsAndApplicationFallback(t *testing.T) {
 		{name: "root page", path: "/", wantStatus: http.StatusOK, wantContentType: "text/html; charset=utf-8", wantBody: "<html>app</html>"},
 		{name: "prerendered flat page", path: "/about", wantStatus: http.StatusOK, wantContentType: "text/html; charset=utf-8", wantBody: "<html>about</html>"},
 		{name: "prerendered page", path: "/reports", wantStatus: http.StatusOK, wantContentType: "text/html; charset=utf-8", wantBody: "<html>reports</html>"},
-		{name: "spa route", path: "/users/active", wantStatus: http.StatusOK, wantContentType: "text/html; charset=utf-8", wantBody: "<html>app</html>"},
-		{name: "contacts workspace route", path: "/contacts", wantStatus: http.StatusOK, wantContentType: "text/html; charset=utf-8", wantBody: "<html>app</html>"},
+		{name: "spa route", path: "/users/active", wantStatus: http.StatusOK, wantContentType: "text/html; charset=utf-8", wantBody: "<html>shell</html>"},
+		{name: "contacts workspace route", path: "/contacts", wantStatus: http.StatusOK, wantContentType: "text/html; charset=utf-8", wantBody: "<html>shell</html>"},
 		{name: "static asset", path: "/favicon.ico", wantStatus: http.StatusOK, wantBody: "icon"},
 		{name: "webp asset", path: "/logo.webp", wantStatus: http.StatusOK, wantContentType: "image/webp", wantBody: "image"},
 		{name: "missing asset", path: "/missing.js", wantStatus: http.StatusNotFound},
@@ -79,5 +80,21 @@ func TestHandlerRedirectsTrailingSlashToCanonicalPath(t *testing.T) {
 	if response.Code != http.StatusPermanentRedirect || response.Header().Get("Location") != "/about?source=campaign" {
 		t.Fatalf("got status %d and location %q, want 308 to /about?source=campaign",
 			response.Code, response.Header().Get("Location"))
+	}
+}
+
+func TestHandlerKeepsApplicationShellOutOfSearch(t *testing.T) {
+	t.Parallel()
+
+	handler := NewWithFS(fstest.MapFS{
+		"pages/index.html": &fstest.MapFile{Data: []byte("home")},
+		"pages/200.html":   &fstest.MapFile{Data: []byte("shell")},
+	})
+	for path, want := range map[string]string{"/": "", "/dashboard": "noindex"} {
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))
+		if got := response.Header().Get("X-Robots-Tag"); got != want {
+			t.Fatalf("%s: got X-Robots-Tag %q, want %q", path, got, want)
+		}
 	}
 }

@@ -21,7 +21,8 @@ export default defineConfig({
 			adapter: adapter({
 				pages: '../api/internal/website/public/pages',
 				assets: '../api/internal/website/public/assets',
-				fallback: 'index.html',
+				// Not index.html: that name belongs to the prerendered home page.
+				fallback: '200.html',
 				precompress: false,
 				strict: false
 			}),

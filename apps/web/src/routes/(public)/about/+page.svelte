@@ -1,37 +1,14 @@
 <script lang="ts">
-	const workflows = [
-		{
-			title: 'Production and inventory',
-			detail: 'Keep production records and stock movements connected.'
-		},
-		{
-			title: 'Sales and collections',
-			detail: 'Follow agent activity, customer balances, returns and collections.'
-		},
-		{
-			title: 'Bookkeeping and reporting',
-			detail: 'Bring income, expenses and operational records into one clear view.'
-		}
-	];
+	import Seo from '../../../lib/components/public/Seo.svelte';
+	import ResponsiveImage from '../../../lib/components/public/ResponsiveImage.svelte';
+	import { companyContact } from '../../../lib/config/company-contact';
 </script>
 
-<svelte:head>
-	<title>About Sweet Life Group of Company</title>
-	<meta
-		name="description"
-		content="Learn about Sweet Life Group of Company and our focus on the daily work of Sweet Life Mineral Water."
-	/>
-	<meta name="robots" content="index,follow" />
-	<link rel="canonical" href="https://sweetlife.ekddigital.com/about" />
-	<meta property="og:type" content="website" />
-	<meta property="og:title" content="About Sweet Life Group of Company" />
-	<meta
-		property="og:description"
-		content="Our story, our mineral water business and the work shaping Sweet Life Group of Company."
-	/>
-	<meta property="og:url" content="https://sweetlife.ekddigital.com/about" />
-	<meta name="twitter:card" content="summary" />
-</svelte:head>
+<Seo
+	title="About Sweet Life Group of Company"
+	description="Sweet Life Group of Company brings together Sweet Life Mineral Water and Sweet Life Cargo, based in Paynesville, Liberia."
+	path="/about"
+/>
 
 <main id="main">
 	<section class="relative isolate overflow-hidden bg-nav-bg text-white">
@@ -42,40 +19,38 @@
 				We are Sweet Life Group of Company.
 			</h1>
 			<p class="max-w-3xl text-base leading-7 text-white/90 sm:text-lg">
-				We bring together Sweet Life Mineral Water and Sweet Life Cargo. Our operations platform is
-				designed around production, stock, agent sales and bookkeeping for Sweet Life Mineral Water.
+				We bring together Sweet Life Mineral Water and Sweet Life Cargo, with a location in Jacob
+				Town, Paynesville, Liberia.
 			</p>
 		</div>
 	</section>
 
-	<section id="water" class="mx-auto max-w-7xl px-5 py-14 sm:px-8 sm:py-20">
-		<div class="mb-8 max-w-2xl">
+	<section id="water" class="mx-auto grid max-w-7xl items-center gap-8 px-5 py-14 sm:px-8 sm:py-20 md:grid-cols-2 md:gap-12">
+		<ResponsiveImage
+			name="water-pouring-into-glass"
+			alt="Fresh water pouring into a glass."
+			sizes="(min-width: 768px) 50vw, 100vw"
+			height={853}
+			class="aspect-[4/3] w-full rounded-2xl object-cover shadow-md"
+		/>
+		<div>
 			<p class="mb-2 text-xs font-bold tracking-[0.14em] text-sl-leaf-deep">SWEET LIFE MINERAL WATER</p>
-			<h2 class="mb-3 text-3xl font-bold tracking-tight sm:text-4xl">Our mineral water operations</h2>
-			<p class="text-sm leading-6 text-text-muted sm:text-base">
-				We are building tools to manage production, inventory, agent activity, collections and bookkeeping.
+			<h2 class="mb-3 text-3xl font-bold tracking-tight sm:text-4xl">Our mineral water business</h2>
+			<p class="mb-6 text-sm leading-6 text-text-muted sm:text-base">
+				For questions about Sweet Life Mineral Water, contact our team by WhatsApp, phone or email.
 			</p>
-		</div>
-		<div class="grid gap-4 md:grid-cols-3">
-			{#each workflows as workflow}
-				<article class="rounded-2xl border border-border bg-surface p-6 shadow-sm sm:p-7">
-					<h3 class="mb-2 text-xl font-bold">{workflow.title}</h3>
-					<p class="m-0 text-sm leading-6 text-text-muted">{workflow.detail}</p>
-				</article>
-			{/each}
+			<a href="/contact" class="font-semibold text-primary underline underline-offset-4">Contact us</a>
 		</div>
 	</section>
 
 	<section id="group" class="border-y border-border bg-surface">
 		<div class="mx-auto grid max-w-7xl items-center gap-8 px-5 py-12 sm:px-8 sm:py-16 md:grid-cols-2 md:gap-12">
 			<article class="overflow-hidden rounded-2xl border border-border bg-bg shadow-sm">
-				<img
-					src="/images/container-port-aerial.jpg"
+				<ResponsiveImage
+					name="container-port-aerial"
 					alt="Cargo vessels at a container port."
-					width="1920"
-					height="1281"
-					loading="lazy"
-					decoding="async"
+					sizes="(min-width: 768px) 50vw, 100vw"
+					height={854}
 					class="aspect-[4/3] w-full object-cover"
 				/>
 				<div class="p-5 sm:p-6">
@@ -88,14 +63,11 @@
 			</article>
 
 			<div>
-				<p class="mb-2 text-xs font-bold tracking-[0.14em] text-sl-leaf-deep">OUR APPROACH</p>
-				<h2 class="mb-3 text-3xl font-bold tracking-tight sm:text-4xl">How we support the water business</h2>
-				<p class="mb-6 text-sm leading-6 text-text-muted sm:text-base">
-					Our platform is designed to connect production, stock, agent sales, collections and bookkeeping
-					for Sweet Life Mineral Water.
-				</p>
-				<a href="/services#mineral-water" class="font-semibold text-primary underline underline-offset-4">
-					Explore the water business
+				<p class="mb-2 text-xs font-bold tracking-[0.14em] text-sl-leaf-deep">FIND US</p>
+				<h2 class="mb-3 text-3xl font-bold tracking-tight sm:text-4xl">Visit or message us</h2>
+				<p class="mb-6 text-sm leading-6 text-text-muted sm:text-base">{companyContact.address}</p>
+				<a href={companyContact.mapUrl} class="font-semibold text-primary underline underline-offset-4">
+					View on Google Maps
 				</a>
 			</div>
 		</div>

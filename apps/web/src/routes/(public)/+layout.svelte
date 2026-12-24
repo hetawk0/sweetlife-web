@@ -1,10 +1,13 @@
 <script lang="ts">
 	import type { LayoutProps } from './$types';
-	import logoUrl from '../../../../../packages/ui-tokens/assets/logo/SweetLife.webp';
+	import OrganizationSchema from '../../lib/components/public/OrganizationSchema.svelte';
+	import SiteHeader from '../../lib/components/public/SiteHeader.svelte';
 	import { companyContact } from '../../lib/config/company-contact';
 
 	let { children }: LayoutProps = $props();
 </script>
+
+<OrganizationSchema />
 
 <a
 	href="#main"
@@ -14,31 +17,7 @@
 </a>
 
 <div class="min-h-screen bg-bg font-sans text-text">
-	<header class="border-b border-border bg-surface">
-		<div class="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-5 py-4 sm:px-8">
-			<a href="/" class="flex min-w-0 items-center gap-3" aria-label="Sweet Life Group of Company home">
-				<img src={logoUrl} alt="" class="h-10 w-20 object-contain sm:h-12 sm:w-24" />
-				<span class="grid gap-0.5 border-l border-border pl-3 leading-tight">
-					<strong class="text-sm font-bold text-text">Sweet Life</strong>
-					<span class="text-[0.65rem] font-semibold tracking-[0.12em] text-text-muted">
-						Group of Company
-					</span>
-				</span>
-			</a>
-			<nav aria-label="Main navigation" class="flex flex-wrap items-center gap-3 sm:gap-6">
-				<a href="/" class="text-sm font-semibold text-text-muted hover:text-primary">Home</a>
-				<a href="/about" class="text-sm font-semibold text-text-muted hover:text-primary">About</a>
-				<a href="/services" class="text-sm font-semibold text-text-muted hover:text-primary">Services</a>
-				<a href="/contact" class="text-sm font-semibold text-text-muted hover:text-primary">Contact</a>
-				<a
-					href="/login"
-					class="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-on-primary hover:opacity-90"
-				>
-					Staff sign in
-				</a>
-			</nav>
-		</div>
-	</header>
+	<SiteHeader />
 
 	{@render children()}
 
